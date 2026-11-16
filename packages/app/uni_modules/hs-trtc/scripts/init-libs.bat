@@ -1,7 +1,8 @@
 @echo off
-REM 一键下载 TRTC SDK 本地编译依赖（Windows 批处理版）
-REM 用法: 双击运行 或 cmd 中执行 init-libs.bat
-REM 作用: 从 Maven Central 下载 LiteAVSDK_Professional 并提取 classes.jar
+REM One-click download of TRTC local build deps (Windows batch)
+REM Usage: double-click or run init-libs.bat in cmd
+REM Download LiteAVSDK_Professional from Maven Central and extract classes.jar
+REM Keep this file ASCII-only: cmd reads .bat in the system codepage, UTF-8 comments break parsing
 
 set AAR_VERSION=13.3.0.20247
 set LIBS_DIR=%~dp0..\utssdk\app-android\libs
@@ -24,10 +25,15 @@ if %ERRORLEVEL% neq 0 (
 )
 
 echo [Extracting] classes.jar ...
-tar -xf "%AAR_FILE%" -C "%LIBS_DIR%" classes.jar 2>nul
-if %ERRORLEVEL% neq 0 (
-    REM fallback: use unzip if tar not available
-    powershell -Command "Expand-Archive -Path '%AAR_FILE%' -DestinationPath '%LIBS_DIR%' -Force" 2>nul
+REM AAR is a zip: Git Bash ships GNU tar which cannot read it, so use the Windows bsdtar explicitly
+if exist "%SystemRoot%\System32\tar.exe" (
+    "%SystemRoot%\System32\tar.exe" -xf "%AAR_FILE%" -C "%LIBS_DIR%" classes.jar
+)
+if not exist "%JAR_FILE%" (
+    REM Fallback: Expand-Archive only accepts the .zip suffix, so copy the AAR first
+    copy /Y "%AAR_FILE%" "%LIBS_DIR%\tmp.zip" >nul
+    powershell -NoProfile -Command "Expand-Archive -LiteralPath '%LIBS_DIR%\tmp.zip' -DestinationPath '%LIBS_DIR%' -Force"
+    del "%LIBS_DIR%\tmp.zip" >nul 2>nul
 )
 
 if exist "%JAR_FILE%" (

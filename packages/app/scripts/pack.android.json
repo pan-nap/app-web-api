@@ -1,0 +1,23 @@
+{
+	"project": "",
+	"platform": "android",
+	"iscustom": false,
+	"safemode": true,
+	"android": {
+		"packagename": "uni.app.UNIB2D39C5",
+		"androidpacktype": "3",
+		"channels": ""
+	},
+	"ios": {
+		"bundle": "",
+		"supporteddevice": "",
+		"profile": "",
+		"certfile": "",
+		"certpassword": ""
+	},
+	"isconfusion": false,
+	"splashads": false,
+	"rpads": false,
+	"pushads": false,
+	"exchange": false
+}

@@ -3,5 +3,6 @@
 	"mqttUrl": "192.168.10.74",
 	"mqttPort": 8098,
 	"stompUrl": "dev.huasuerp.com",
-	"stompPort": 6060
+	"stompPort": 6060,
+	"updateCheckUrl": "http://192.168.30.36:81/his-client/app_version.json"
 }

@@ -23,9 +23,15 @@ if %ERRORLEVEL% neq 0 (
 )
 
 echo [2/3] Extracting classes.jar ...
-tar -xf "%AAR_FILE%" -C "%LIBS_DIR%" classes.jar 2>nul
-if %ERRORLEVEL% neq 0 (
-    powershell -Command "Expand-Archive -Path '%AAR_FILE%' -DestinationPath '%LIBS_DIR%' -Force" 2>nul
+REM AAR is a zip: Git Bash ships GNU tar which cannot read it, so use the Windows bsdtar explicitly
+if exist "%SystemRoot%\System32\tar.exe" (
+    "%SystemRoot%\System32\tar.exe" -xf "%AAR_FILE%" -C "%LIBS_DIR%" classes.jar
+)
+if not exist "%JAR_FILE%" (
+    REM Fallback: Expand-Archive only accepts the .zip suffix, so copy the AAR first
+    copy /Y "%AAR_FILE%" "%LIBS_DIR%\tmp.zip" >nul
+    powershell -NoProfile -Command "Expand-Archive -LiteralPath '%LIBS_DIR%\tmp.zip' -DestinationPath '%LIBS_DIR%' -Force"
+    del "%LIBS_DIR%\tmp.zip" >nul 2>nul
 )
 
 echo [3/3] Extracting native libs ...

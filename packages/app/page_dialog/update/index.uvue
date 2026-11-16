@@ -1,0 +1,124 @@
+<template>
+	<view class="flex-1 bg-[rgba(0,0,0,0.45)] flex flex-row justify-center items-center" @tap="onMaskTap">
+		<view class="w-640 bg-white rd-24 px-40 pt-40 pb-32 flex flex-col" @tap.stop>
+			<view class="flex flex-row items-center">
+				<text class="text-34 fw-[700] text-[#191a1b]">发现新版本</text>
+				<!-- 类型标签：让用户知道是资源热更还是整包重装 -->
+				<text class="ml-12 text-22 rd-8 px-10 py-4 bg-[#eaf2ff] text-[#2376f3]">{{ typeLabel }}</text>
+			</view>
+
+			<text class="mt-10 text-26 text-[#738199]">{{ versionText }}</text>
+
+			<text class="mt-22 text-26 lh-[42rpx] text-[#40536d]">{{ changelogText }}</text>
+
+			<!-- 下载进度：只在下发下载任务后出现，静默更新不会走到这里 -->
+			<view v-if="downloading" class="mt-24 flex flex-col">
+				<view class="h-8 w-full rd-full bg-[#e6ecf4]">
+					<view class="h-8 rd-full bg-[#2376f3]" :style="'width: ' + progress + '%'"></view>
+				</view>
+				<text class="mt-8 text-22 text-[#738199]">正在下载 {{ progress }}%，请勿关闭应用</text>
+			</view>
+
+			<view class="mt-30 flex flex-row justify-flex-end">
+				<button v-if="!plan.force" class="w-180 text-30 rd-12 bg-[#f0f3f7] text-[#40536d]" :disabled="downloading" @tap="onCancel">取消更新</button>
+				<button class="ml-20 w-180 text-30 rd-12 bg-[#2376f3] text-[#fff]" :disabled="downloading" @tap="onUpdate">
+					{{ actionText }}
+				</button>
+			</view>
+		</view>
+	</view>
+</template>
+
+<script setup>
+import { useDialogPage } from '@/hook/openDialogPage'
+import {
+	parseUpdatePlanOptions,
+	runDialogUpdate,
+	markUpdateSkipped,
+	UPDATE_TYPE_WGT,
+	UPDATE_TYPE_APK,
+	UPDATE_MODE_DIALOG
+} from '@/utils/updater.uts'
+import type { UpdatePlan } from '@/utils/updater.uts'
+
+// setup 顶层绑定自己的 eventName，弹窗套弹窗也不会把结果回传给错的那一个
+const { close } = useDialogPage()
+
+const plan = ref<UpdatePlan>({
+	type: UPDATE_TYPE_WGT,
+	mode: UPDATE_MODE_DIALOG,
+	version_name: '',
+	version_code: 0,
+	url: '',
+	sha256: '',
+	file_size: 0,
+	changelog: '',
+	force: false
+})
+const downloading = ref(false)
+const progress = ref(0)
+
+// query 解析在 utils/updater.uts（数据层），页面生命周期只取结果
+onLoad((options: OnLoadOptions) => {
+	plan.value = parseUpdatePlanOptions(options)
+})
+
+// 类型文案：wgt = 只换前端资源，apk = 整包重装
+const typeLabel = computed((): string => {
+	if (plan.value.type == UPDATE_TYPE_APK) {
+		return '整包更新'
+	}
+	return '资源更新'
+})
+
+const versionText = computed((): string => {
+	const size = plan.value.file_size
+	const sizeText = size > 0 ? ' · ' + (Math.round((size / 1048576) * 10) / 10).toString() + 'MB' : ''
+	return plan.value.version_name + sizeText
+})
+
+const changelogText = computed((): string => {
+	if (plan.value.changelog.length > 0) {
+		return plan.value.changelog
+	}
+	return '修复已知问题，提升稳定性。'
+})
+
+const actionText = computed((): string => {
+	if (downloading.value) {
+		return '更新中'
+	}
+	return '立即更新'
+})
+
+// 取消 = 本次忽略该版本（服务端换版本号会重新提示）；强制更新时遮罩和取消都不可用
+const onCancel = () => {
+	if (downloading.value || plan.value.force) {
+		return
+	}
+	markUpdateSkipped(plan.value)
+	close({ action: 'cancel' })
+}
+
+const onMaskTap = () => {
+	onCancel()
+}
+
+// 下载/校验/安装/重启与异常处理均在 utils/updater.uts，页面只维护进度呈现并据结果关闭弹窗
+const onUpdate = async () => {
+	if (downloading.value) {
+		return
+	}
+
+	downloading.value = true
+	progress.value = 0
+	const ok = await runDialogUpdate(plan.value, (percent: number) => {
+		progress.value = percent
+	})
+	if (ok) {
+		close({ action: 'confirm' })
+	} else {
+		downloading.value = false
+	}
+}
+</script>
