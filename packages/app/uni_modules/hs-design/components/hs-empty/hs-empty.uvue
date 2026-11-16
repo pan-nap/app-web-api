@@ -1,0 +1,46 @@
+<template>
+	<view class="hs-empty" :style="rootStyle">
+		<text class="hs-empty__text">{{ text }}</text>
+	</view>
+</template>
+
+<script setup>
+import { hsTheme, hsDarkTheme } from '../../theme.js'
+import { useThemeStore } from '../../store/theme.uts'
+
+const themeStore = useThemeStore()
+
+// 参考 hs-button：根节点只定义空状态自身需要的组件级变量，值从色板按亮/暗取字面量
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	return {
+		'--hs-empty-text-color': palette['--hs-text-sub']
+	}
+})
+
+// 空状态占位（替代原 uv-empty / hs-empty 简化版），列表无数据时占满剩余空间居中提示
+type Props = {
+	text?: string
+}
+
+withDefaults(defineProps<Props>(), {
+	text: '暂无数据'
+})
+</script>
+
+<style>
+/* 组件库统一 BEM 手写样式；数值与原原子类等价：flex-1→flex:1、py-100→上下 100rpx、text-28→28rpx */
+.hs-empty {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	padding-top: 100rpx;
+	padding-bottom: 100rpx;
+}
+.hs-empty__text {
+	font-size: 28rpx;
+	color: var(--hs-empty-text-color);
+}
+</style>

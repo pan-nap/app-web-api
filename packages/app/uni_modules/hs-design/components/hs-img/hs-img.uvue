@@ -1,0 +1,92 @@
+<template>
+	<view class="hs-img" :style="rootStyle">
+		<image
+			class="hs-img__item"
+			v-if="show"
+			:src="imgSrc"
+			:mode="mode"
+			:lazy-load="lazyLoad"
+			:fade-show="fadeShow"
+			@error="onError"
+			@load="onImgLoad"
+		></image>
+		<text class="hs-img__item hs-img__text" v-else>{{ text }}</text>
+	</view>
+</template>
+<script setup>
+import { hsTheme, hsDarkTheme } from '../../theme.js'
+import { useThemeStore } from '../../store/theme.uts'
+
+const themeStore = useThemeStore()
+
+// 参考 hs-button：根节点只定义图片占位自身需要的组件级变量（失败文案色），值从色板按亮/暗取字面量
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	return {
+		'--hs-img-text-color': palette['--hs-text-sub']
+	}
+})
+
+// image 官方属性全量显式声明并下发（对齐 doc.dcloud.net.cn/uni-app-x/component/image.html），
+// 不走 useAttrs 透传：实测 App 端 useAttrs() 可能返回 null，v-bind="attrs" 等于空透传，
+// mode 等会静默丢失。class/style/@tap 交给单根 view 默认继承（根样式传递，页面 scope
+// 的原子类只对根节点生效）；mode 默认值取 image 官方默认 scaleToFill，
+// webp 官方默认 true；flatten 是编译期静态标志（要求静态布尔字面量），不支持动态绑定。
+// webp / show-menu-by-longpress（小程序专属）、draggable（仅 H5）在 App 编译目标下报
+// "Property is not supported on <image>"，且本组件仅跑 App/H5，不做声明与透传。
+const emit = defineEmits<{
+	(e: 'error'): void
+	(e: 'load', event: UniImageLoadEvent): void
+}>()
+
+const props = withDefaults(defineProps<{
+	src?: string
+	text?: string
+	// UTS 联合类型仅支持 |null，不支持字符串字面量联合，无法写成 'scaleToFill' | 'aspectFit' | ...
+	// mode 合法值（官方 image 文档）：scaleToFill(默认) aspectFit aspectFill widthFix heightFix
+	// top bottom center left right "top left" "top right" "bottom left" "bottom right"
+	mode?: string
+	lazyLoad?: boolean
+	fadeShow?: boolean
+}>(), {
+	src: '',
+	text: '加载失败',
+	mode: 'scaleToFill',
+	lazyLoad: false,
+	fadeShow: false
+})
+const show = ref(props.src.length > 0)
+
+const imgSrc = ref(props.src)
+watch(() => props.src, (val : string) => {
+	imgSrc.value = val
+	show.value = val.length > 0
+})
+
+const onError = (event: UniImageErrorEvent) => {
+	if(props.text) {
+		show.value = false
+	}
+	emit('error')
+}
+
+const onImgLoad = (event: UniImageLoadEvent) => {
+	emit('load', event)
+}
+</script>
+<style>
+.hs-img {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+}
+.hs-img__item {
+	width: 100%;
+	height: 100%;
+}
+.hs-img__text {
+	font-size: 24rpx;
+	color: var(--hs-img-text-color);
+}
+</style>

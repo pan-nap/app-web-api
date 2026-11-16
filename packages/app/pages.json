@@ -43,6 +43,12 @@
 			"style": {
 				"navigationBarTitleText": "刷新与加载Demo"
 			}
+		},
+		{
+			"path": "pages/demo/index",
+			"style": {
+				"navigationBarTitleText": "刷新与加载Demo"
+			}
 		}
 	],
 	"subPackages": [

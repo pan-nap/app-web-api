@@ -1,13 +1,17 @@
 ---
 name: state-management
-description: Store设计（标准 pinia setup store）、数据解耦
+description: Store 设计（标准 pinia setup store、状态命名 info、禁止 class 单例旧写法）、数据解耦
 ---
 
 # 状态管理规范
 
 ## Store 结构（标准 pinia setup store）
 
-项目使用 **原版 pinia**（`defineStore` setup 语法）管理跨页面状态。pinia 由 uni-app x 编译器内置（HBuilderX 5.25+ 为 3.0.4），**不需要 npm 安装**，直接 `import { defineStore } from "pinia"`。
+项目使用 **原版 pinia**（`defineStore` setup 语法）管理跨页面状态。pinia 由 uni-app x 编译器内置，**不需要 npm 安装**，直接 `import { defineStore } from "pinia"`。
+
+> **版本以本机 IDE 为准**：实际版本看 `C:\Program Files\HBuilderX\plugins\uniapp-cli-vite\node_modules\pinia\package.json`（HBuilderX 5.34 实测为 **2.1.7**；官方文档曾写 5.25+ 升到 3.0.4，版本随 IDE 变动）。因此只使用 `defineStore` / `createPinia` / `storeToRefs` 这些 2.x/3.x 通用 API，不依赖 3.x 专有特性。
+
+> **迁移现状（2026-11）**：`store/user.uts`、`store/student.uts`、`store/im.uts` 已全部从「`class` + 模块级 `reactive` 单例」迁到 setup store，状态对象统一命名 `info`；`uni_modules/hs-design/store/theme.uts`（`useThemeStore`）本身也是 pinia store，与业务 store 共用 `main.uts` 挂载的同一个 pinia 实例。
 
 ```typescript
 // store/user.uts
@@ -57,6 +61,7 @@ export const useUserStore = defineStore("user", () => {
   async function login(data: LoginFormData): Promise<void> {
     try {
       // 路径统一带 /his-web（后端 context-path，两端都保留）；App 端绝对地址由 request.uts 拼 baseUrl
+      // 示例路径，实际按后端路由写（当前 app 登录接口为 /login）；前缀规则以 [请求封装](request.md) 为准
       const res = await request<User>("/his-web/sys/login", data, "POST");
       setUserInfo(res);
       uni.reLaunch({ url: "/pages/index/index" });
@@ -88,16 +93,59 @@ export const useUserStore = defineStore("user", () => {
 
 ## Store 设计要点
 
-| 要点           | 说明                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------ |
-| **定义方式**   | `defineStore(id, () => {...})` setup 语法，状态用 `reactive` 对象或 `ref`            |
-| **状态分组**   | 同一业务域的数据集中在一个对象（如 `info`），不拆成多个平铺 `ref`                    |
-| **状态初始化** | 持久化数据在 store 函数体内读 `storage.get()`，不要在模块顶层读                      |
-| **暴露方式**   | `return` 的 `reactive`/`ref` 即状态，函数即 action；页面按 `userStore.info.xxx` 访问 |
-| **方法封装**   | 所有数据操作（接口调用、数据处理）封装在Store内                                      |
-| **异常处理**   | 异步方法内部 try/catch 消化异常，显示 toast，不往外抛                                |
-| **挂载**       | `main.uts` 里 `app.use(createPinia())`，且必须先于拦截器/页面注册                    |
-| **页面调用**   | 页面只 `await`，不写 try/catch                                                       |
+| 要点           | 说明                                                                                                                                       |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| **定义方式**   | `defineStore(id, () => {...})` setup 语法，状态用 `reactive` 对象或 `ref`                                                                  |
+| **状态分组**   | 同一业务域的数据集中在一个对象（如 `info`），不拆成多个平铺 `ref`                                                                          |
+| **状态命名**   | 状态对象统一叫 `info`，页面写 `userStore.info.username`；不要再用旧的 `userStore.state`                                                    |
+| **状态初始化** | 持久化数据在 store 函数体内读 `storage.get()`，不要在模块顶层读                                                                            |
+| **暴露方式**   | `return` 的 `reactive`/`ref` 即状态，函数即 action；页面按 `userStore.info.xxx` 访问                                                       |
+| **内部函数**   | 只服务 store 内部的辅助函数（如 `scrollToBottom`、`findMsgIndex`）写在 setup 闭包内、**不进 `return`**，等价于原来 class 的 `private` 方法 |
+| **方法封装**   | 所有数据操作（接口调用、数据处理）封装在Store内                                                                                            |
+| **异常处理**   | 异步方法内部 try/catch 消化异常，显示 toast，不往外抛                                                                                      |
+| **挂载**       | `main.uts` 里 `app.use(createPinia())`，且必须**先于** `useInterceptors(app)`（导航拦截器的 `invoke` 内会调 `useUserStore()`）             |
+| **页面调用**   | 页面只 `await`，不写 try/catch                                                                                                             |
+
+## main.uts 挂载（顺序不能变）
+
+```typescript
+import { createSSRApp } from "vue";
+import { createPinia } from "pinia";
+import { useInterceptors } from "@/interceptors/index.uts";
+
+export function createApp() {
+  const app = createSSRApp(App);
+  // 必须先挂 pinia：拦截器注册后，navigateTo 的 invoke 回调里就会 useUserStore()
+  app.use(createPinia());
+  useInterceptors(app);
+  return { app };
+}
+```
+
+## ❌ 禁止退回的旧写法
+
+改造前三个 store 都是「class + 模块级 reactive 单例」，已全量迁移，新代码不要再写：
+
+```typescript
+// ❌ 旧写法一：模块顶层 reactive 单例（pinia 之外的第二份状态源）
+const userInfo = reactive<User>({ access_token: "", username: "", pageTitle: "", id: "" });
+
+// ❌ 旧写法二：class + state 字段 + new 单例 + 伪 hook 导出
+class UserStore {
+  state: User = userInfo;
+  isLogin(): boolean {
+    /* ... */
+  }
+}
+const userStore = new UserStore();
+export function useUserStore(): UserStore {
+  return userStore;
+}
+```
+
+理由：伪 hook 不接 pinia 的响应式容器，`storeToRefs` / `$patch` / `$subscribe` / devtools 全部不可用，且与 `hs-design` 组件库的 `useThemeStore` 不是同一个状态体系。
+
+迁移动作对照：`state: XxxState = xxxState` → setup 内的 `const info = reactive<XxxState>({...})`；`this.foo()` → 直接 `foo()`；`private foo()` → 闭包内普通 `function foo()` 且不 `return`。
 
 ## 登录/登出路由跳转规则
 
@@ -153,9 +201,9 @@ userStore.logout();
 
 ### pinia
 
-- **直接用原版 pinia**（HBuilderX 5.25+ 升至 3.0.4，由 uni-app x 编译器内置，**无需 npm 安装**，`import { defineStore } from "pinia"` 即可）。
+- **直接用原版 pinia**（由 uni-app x 编译器内置，**无需 npm 安装**，`import { defineStore } from "pinia"` 即可；实际版本看上文「版本以本机 IDE 为准」）。
 - 本项目主方案就是 pinia，见上方「Store 结构」。
-- 注意：pinia 实例未挂载就调 `useXxxStore()`（例如在模块顶层）会报 `getActivePinia()` 相关错误，所有 store 调用都要放在 `createApp()` 之后。
+- 注意：pinia 实例未挂载就调 `useXxxStore()`（例如在模块顶层直接执行）会报 `getActivePinia()` 相关错误，所有 store 调用都要放在 `createApp()` / `app.use(createPinia())` 之后（拦截器、页面、`App.uvue` 的 `onLaunch` 里都可以，模块顶层不行）。
 
 ### 专用 store 模块（reactive）
 

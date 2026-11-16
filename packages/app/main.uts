@@ -1,11 +1,14 @@
 import App from "./App.uvue";
 import { useInterceptors } from "@/interceptors/index.uts";
 import { createSSRApp } from "vue";
+import { createPinia } from "pinia";
 import { stompClient } from "@/utils/stomp.uts";
 import { mqttClient } from "@/utils/mqtt.uts";
 
 export function createApp() {
 	const app = createSSRApp(App);
+	// pinia 必须早于拦截器/页面注册，否则拦截器里 useXxxStore() 会报 getActivePinia() 错误
+	app.use(createPinia());
 	useInterceptors(app);
 	// 全局注入消息客户端实例，应用启动时自动连接
 	// stompClient()

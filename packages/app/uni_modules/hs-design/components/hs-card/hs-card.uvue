@@ -1,14 +1,35 @@
 <template>
-	<view class="hs-card">
+	<view class="hs-card" :style="rootStyle">
 		<slot></slot>
 	</view>
 </template>
+<script setup>
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+
+const themeStore = useThemeStore();
+
+// 参考 hs-button：根节点只定义卡片自身需要的组件级变量，值从色板按亮/暗取字面量
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		"--hs-card-bg-color": palette["--hs-white"],
+		// 阴影色为卡片组件 spec，不进 theme.js 全局令牌；暗黑下改用黑阴影避免亮色描边感
+		"--hs-card-shadow-color": themeStore.isDark ? "rgba(0, 0, 0, 0.4)" : "rgba(210, 218, 235, 0.3)"
+	};
+});
+
+// 样式隔离策略2.0（蒸汽模式唯一策略）规则：
+// 1. 单根组件时，父层写在 <hs-card> 上的 class/style 会通过「根样式传递」落到根节点，这条通道与 inheritAttrs 无关，一直生效；
+// 2. 但同权重下优先级为 全局 < 页面 < 组件样式，即调用方的原子类（如 mt-120）压不过本组件 style 里的同名属性；
+// 3. 因此本组件只保留「皮肤」属性（背景/圆角/内边距/阴影），margin 等布局属性一律不声明，
+//    外部间距由调用方用原子类（mt-*/ml-*/mr-*…）控制；确需覆盖皮肤属性时用 style 内联（style 优先级高于任何 class）。
+</script>
 <style>
 .hs-card {
-	background-color: #fff;
+	background-color: var(--hs-card-bg-color);
 	border-radius: 16rpx;
 	padding: 30rpx;
-	margin: 10rpx 30rpx;
-	box-shadow: 0px 0px 12rpx 5rpx rgba(210, 218, 235, 0.3);
+	box-shadow: 0px 0px 12rpx 5rpx var(--hs-card-shadow-color);
 }
 </style>

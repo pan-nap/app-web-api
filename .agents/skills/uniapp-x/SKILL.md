@@ -27,7 +27,7 @@ description: "UniApp X 移动端开发规范（HBuilderX 5.24+ 蒸汽模式）�
 | **list-view**         | 全新 C+uts 实现（不再基于 recycle-view），支持 vue 实例与 DOM 全面复用：`list-item` 的 `v-for` **必须有 `:key`**；仅**第一个** list-item 上的 v-for 参与复用；`list-view` 与 `list-item` 必须写在**同一个 uvue 文件**内（不可包成子组件）                                                                              |
 | **拍平 flatten**      | 5.0/5.11/5.21 起 view、text、image 新增 `flatten`（仅蒸汽模式、初始化属性不可动态改）；拍平后不支持事件、`takeSnapshot`，text 的 `selectable`/`user-select` 失效                                                                                                                                                       |
 | **原生 API**          | 页面（uvue）**不能直接调原生 API**：`UTSAndroid`、`getAndroidView` 等不可用，需挪进 `utssdk/` 插件；页面操作 DOM 用 `UniElement`；高频绘制直接用 `view`/`text`（可 `flatten`），Drawable 类的 Element API 官方仍缺失                                                                                                   |
-| **globalData**        | 蒸汽模式 Android/iOS 的 **uts 插件环境不支持 `getApp().globalData`**；跨页面/插件共享状态用 pinia store（本项目用标准 pinia setup store，`main.uts` 里 `app.use(createPinia())`，编译器内置无需安装）                                                                                                                  |
+| **globalData**        | 蒸汽模式 Android/iOS 的 **uts 插件环境不支持 `getApp().globalData`**；跨页面/插件共享状态用 pinia store（本项目用标准 pinia setup store：`main.uts` 里 `app.use(createPinia())` 且早于拦截器，编译器内置无需安装；旧 `class` + 模块级 `reactive` 单例写法已废弃）                                                      |
 | **条件编译**          | `APP-ANDROID`/`APP-IOS`/`APP-HARMONY`/`WEB`/`MP-WEIXIN` 等仍可用；渲染系统相关差异用新条件 **`VUE3-VAPOR`**（uts 插件需同时兼容两种渲染模式时使用）                                                                                                                                                                    |
 | **平台与版本**        | 蒸汽模式支持：鸿蒙 HBuilderX 5.0+、iOS 5.11+、Android 5.21+；最低系统 Android 6.0（默认 target 36）、iOS 15、鸿蒙 API 20                                                                                                                                                                                               |
 | **编译到 web/小程序** | 目前仍以 **VDOM 模式**运行（页面滚动等行为一致，无需为此写条件编译）；web 端 CSS 已拉齐 App 布局引擎（flex 重置）                                                                                                                                                                                                      |
@@ -44,7 +44,8 @@ description: "UniApp X 移动端开发规范（HBuilderX 5.24+ 蒸汽模式）�
 3. **动态 key 遍历**（如 swagger `paths`、`content`）优先用 `utils/lodash.uts` 的 `keys`/`get`/`forInObject`，语义统一、可读性好。
 4. **组件复用优先于堆节点**：长列表用 `list-view`（记得 `:key`），一次性渲染上限要控制；大量纯展示文本用整段 `text` + `\n`，不要拆节点。
 5. **样式分工**：**页面**只用原子类（a-hua-unocss），**uni_modules 组件库**内用 BEM 手写 `<style>`（组件隔离引用不到全局原子 class，见 [css-ucss](references/css-ucss.md)）；尺寸只用 `rpx`/`px`/`%`；`vh`/`vw`、`gap`、`max-width: 50%`、`justify-content: start/end` 在 App 端会报错或无效。
-6. **需要原生能力就写 UTS 插件**（`uni_modules/*/utssdk`），页面只调插件导出的 API；插件规范见 `.agents/skills/uts-plugin/SKILL.md`。
+6. **跨页面状态一律用 pinia setup store**：`defineStore` + `reactive`/`ref`，状态对象统一叫 `info`；`main.uts` 里 `app.use(createPinia())` 且早于拦截器。旧的 `class` + 模块级 `reactive` 单例写法已废弃，详见 [state-management](references/state-management.md)。
+7. **需要原生能力就写 UTS 插件**（`uni_modules/*/utssdk`），页面只调插件导出的 API；插件规范见 `.agents/skills/uts-plugin/SKILL.md`。
 
 ## 快速定位
 
@@ -56,7 +57,7 @@ description: "UniApp X 移动端开发规范（HBuilderX 5.24+ 蒸汽模式）�
 | **组件使用**       | hs-screen、hs-card、hs-form、hs-button 等                                                                                      | [component-usage](references/component-usage.md)                               |
 | **text标签**       | 文字必须用text标签，字体属性只能在text上设置                                                                                   | [component-usage](references/component-usage.md)                               |
 | **布局规范**       | Flex布局、卡片风格                                                                                                             | [component-usage](references/component-usage.md)                               |
-| **状态管理**       | Store设计（标准 pinia setup store）、数据解耦                                                                                  | [state-management](references/state-management.md)                             |
+| **状态管理**       | Store 设计（标准 pinia setup store，状态统一命名 `info`，含禁止退回的旧写法）、数据解耦                                        | [state-management](references/state-management.md)                             |
 | **请求封装**       | API调用、请求封装                                                                                                              | [request](references/request.md)                                               |
 | **拦截器**         | 导航拦截、请求拦截                                                                                                             | [interceptors](references/interceptors.md)                                     |
 | **工具函数**       | lodash、storage、tool等工具                                                                                                    | [utils](references/utils.md)                                                   |

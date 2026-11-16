@@ -1,3 +1,4 @@
+import { defineStore } from "pinia";
 import request from "@/utils/request.uts";
 import { showToast } from "@/utils/tool.uts";
 
@@ -16,11 +17,6 @@ export type StudentInfo = {
 	list: Student[];
 };
 
-const studentInfo = reactive<StudentInfo>({
-	idCard: "",
-	list: []
-});
-
 function toStudent(data: Record<string, any>): Student {
 	return {
 		id: (data.id ?? "") as string,
@@ -33,17 +29,20 @@ function toStudent(data: Record<string, any>): Student {
 	};
 }
 
-class StudentStore {
-	state: StudentInfo = studentInfo;
+export const useStudentStore = defineStore("student", () => {
+	const info = reactive<StudentInfo>({
+		idCard: "",
+		list: []
+	});
 
-	async queryByIdCard(idCard: string): Promise<Student[]> {
+	async function queryByIdCard(idCard: string): Promise<Student[]> {
 		try {
 			const res = await request("/student", { idCard }, "GET");
 			const rawArray = res as Record<string, any>[];
 			const list = rawArray.map((item): Student => {
 				return toStudent(item);
 			});
-			this.state.list = list;
+			info.list = list;
 			return list;
 		} catch (err) {
 			console.log("查询学生失败=>>>>>", err);
@@ -51,10 +50,6 @@ class StudentStore {
 			return [];
 		}
 	}
-}
 
-const studentStore = new StudentStore();
-
-export function useStudentStore(): StudentStore {
-	return studentStore;
-}
+	return { info, queryByIdCard };
+});

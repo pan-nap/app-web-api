@@ -1,3 +1,28 @@
-export function showToast(msg: string) {
-	uni.showToast({ title: msg, icon: "none" });
+import { isURL } from "./lodash.uts";
+
+export function showToast(msg: string, duration = 2000) {
+	uni.showToast({ title: msg, icon: "none", duration });
 }
+
+/**
+ * 图片路径
+ * @param [path] 取值路径
+ * @description
+ *     path 可为本地路径，也可为在线路径，仅当发布小程序时读取在线路径
+ */
+export const imgPath = (path: string) => {
+	let url = "";
+	if (!path) {
+		url = "/static/no_imange.png";
+	} else if (path && isURL(path)) {
+		url = path;
+	} else {
+		// #ifdef MP-WEIXIN
+		url = "/static" + path;
+		// #endif
+		// #ifndef MP-WEIXIN
+		url = "/static" + path;
+		// #endif
+	}
+	return url;
+};

@@ -1,40 +1,53 @@
 <template>
-	<input class="hs-input" :value="modelValue" @input="onInput" />
+	<!-- 文字色走组件级主题变量（默认主文本色，随亮/暗翻转）；背景/布局仍由调用方原子类控制；
+	     样式隔离 2.0 下组件样式压过页面原子类，调用方确需改文字色时用内联 style（如 color: var(--hs-text-sub)） -->
+	<input class="hs-input" :style="rootStyle" v-bind="attrs" :value="modelValue" @input="onInput" />
 </template>
 <script setup>
-import type { FormItemContext } from '../../types/form'
+import type { FormItemContext } from '../../types/form.uts'
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
 
-const injectedFormItem = inject<FormItemContext | null>('hsFormItem', null)
+const themeStore = useThemeStore();
+
+// 与 hs-button 一致：显式透传 attrs，不依赖 Vue 的隐式 attribute 继承，
+// type / placeholder / maxlength / password / confirm-type / @confirm 都是这样落到内部 input 上的
+defineOptions({
+  inheritAttrs: false
+})
+
 type Props = {
-  modelValue: any
+  modelValue?: any
 }
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  (e: 'update:modelValue', value: any): void
+}>()
+
 const props = withDefaults(defineProps<Props>(), {
   modelValue: ''
 })
-const getFormItemContext = (): FormItemContext | null => {
-  return injectedFormItem
-}
 
-const getValidateHandler = (): (() => boolean) | null => {
-  const formItemContext = getFormItemContext()
-  if (formItemContext == null) {
-    return null
-  }
-  return formItemContext.validate
-}
+const attrs = useAttrs()
+const injectedFormItem = inject<FormItemContext | null>('hsFormItem', null)
 
 const onInput = (event: UniInputEvent) => {
   emit('update:modelValue', event.detail.value)
-  const validate = getValidateHandler()
-  if (validate != null) {
-    validate()
+  const formItemContext = injectedFormItem
+  if (formItemContext != null) {
+    formItemContext.validate()
   }
 }
+// 根节点只定义输入框自身需要的组件级变量，值从色板按亮/暗取字面量
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		"--hs-input-text": palette["--hs-text-main"],
+	};
+});
 </script>
 <style>
 .hs-input {
-	width: 100%;
+	color: var(--hs-input-text);
 }
 </style>

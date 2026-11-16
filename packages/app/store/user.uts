@@ -1,11 +1,15 @@
-﻿import request from "@/utils/request.uts";
+﻿import { defineStore } from "pinia";
+import request from "@/utils/request.uts";
 import { storage } from "@/utils/storage.uts";
 
-const TOKEN = "TOKEN";
+const USER_INFO = "USER_INFO";
+const TOKEN_EXPIRES_SECONDS = 24 * 60 * 60;
+
 export type LoginFormData = {
 	username: string;
 	password: string;
 };
+
 export type User = {
 	access_token: string;
 	username: string;
@@ -13,47 +17,54 @@ export type User = {
 	id: string;
 };
 
-const storedToken = storage.get(TOKEN) as string | null;
-
-const userInfo = reactive<User>({
-	access_token: storedToken != null ? storedToken : "",
-	username: "",
-	pageTitle: "",
-	id: ""
-});
-
-class UserStore {
-	state: User = userInfo;
-
-	isLogin(): boolean {
-		const token = storage.get(TOKEN) as string | null;
-		const hasLogin = !storage.isExpired(TOKEN) && token != null && token.length > 0;
-		return hasLogin;
+export const useUserStore = defineStore("user", () => {
+	// 同一业务域的状态集中在一个 reactive 对象里，页面按 userStore.info.xxx 访问
+	const info = reactive<User>({
+		access_token: "",
+		username: "",
+		pageTitle: "",
+		id: ""
+	});
+	// 恢复上次登录的整份信息（access_token 也在这份里）。必须护住：这段跑在 store 初始化里，
+	// 缓存被改坏（不是合法 JSON）时抛异常会直接弄挂整个应用，坏数据顺手删掉
+	const stored = storage.get(USER_INFO) as string | null;
+	if (stored != null && stored.length > 0) {
+		try {
+			Object.assign(info, JSON.parse(stored));
+		} catch (e) {
+			console.error("用户信息缓存解析失败，已丢弃", e);
+			storage.remove(USER_INFO);
+		}
 	}
 
-	setTitle(title: string): void {
-		userInfo.pageTitle = title;
+	// 登录态以本地缓存的过期时间为准，不依赖内存里的 token 副本
+	function isLogin(): boolean {
+		return !storage.isExpired(USER_INFO) && info.access_token.length > 0;
 	}
 
-	setUserInfo(info: User) {
-		Object.assign(userInfo, info);
-		const expires = 24 * 60 * 60;
-		storage.set(TOKEN, info.access_token, expires);
+	function setTitle(title: string): void {
+		info.pageTitle = title;
+	}
+
+	function setUserInfo(userInfo: User): Promise<void> {
+		// 只覆盖接口实际返回的字段；登录响应不含 pageTitle，pageTitle 由 setTitle 维护
+		Object.assign(info, userInfo);
+		storage.set(USER_INFO, JSON.stringify(info), TOKEN_EXPIRES_SECONDS);
 		return nextTick();
 	}
 
-	toLogin(): void {
-		if (!this.isLogin()) {
+	function toLogin(): void {
+		if (!isLogin()) {
 			uni.reLaunch({
 				url: "/pages/login/index"
 			});
 		}
 	}
 
-	async login(data: LoginFormData): Promise<void> {
+	async function login(data: LoginFormData): Promise<void> {
 		try {
 			const res = await request<User>("/login", data, "POST");
-			this.setUserInfo(res);
+			await setUserInfo(res);
 			uni.reLaunch({
 				url: "/pages/index/index"
 			});
@@ -62,16 +73,17 @@ class UserStore {
 		}
 	}
 
-	logout(): void {
-		storage.remove(TOKEN);
+	function logout(): void {
+		// 内存态与缓存态一起清，避免退出后读到上一位用户的残留
+		info.access_token = "";
+		info.username = "";
+		info.pageTitle = "";
+		info.id = "";
+		storage.remove(USER_INFO);
 		uni.reLaunch({
 			url: "/pages/login/index"
 		});
 	}
-}
 
-const userStore = new UserStore();
-
-export function useUserStore(): UserStore {
-	return userStore;
-}
+	return { info, isLogin, setTitle, setUserInfo, toLogin, login, logout };
+});

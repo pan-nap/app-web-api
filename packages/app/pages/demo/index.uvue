@@ -1,0 +1,214 @@
+<template>
+	<hs-screen title="demo展示">
+		<hs-card class="mt-10 ml-30 mr-30" @tap="userStore.logout"><text class="text-main">退出登录</text></hs-card>
+		<!-- 主题色板：色块直接用 unocss 主题预设原子类，组件按钮走根节点 CSS 变量，两条链路同屏验证 -->
+		<hs-card class="mt-12 ml-30 mr-30 flex flex-col">
+			<text class="fw-[700] text-main">主题色板 hs-design theme</text>
+			<text class="mt-4 text-24 text-sub">单一来源 theme.js · 组件级变量+ unocss 预设 · 亮/暗双色板</text>
+			<!-- 暗黑模式切换：mode 持久化；auto 跟随系统（App osTheme / Web hostTheme），见 hs-design/store/theme.uts -->
+			<view class="mt-16 flex flex-row">
+				<hs-button class="flex-1" :type="themeStore.mode == 'light' ? 'primary' : 'default'" @tap="themeStore.setMode('light')">浅色</hs-button>
+				<hs-button class="flex-1 ml-16" :type="themeStore.mode == 'dark' ? 'primary' : 'default'" @tap="themeStore.setMode('dark')">暗黑</hs-button>
+				<hs-button class="flex-1 ml-16" :type="themeStore.mode == 'auto' ? 'primary' : 'default'" @tap="themeStore.setMode('auto')"
+					>跟随系统</hs-button
+				>
+			</view>
+			<text class="mt-8 text-22 text-sub"
+				>当前：{{ themeStore.isDark ? "暗黑" : "浅色" }}（mode={{ themeStore.mode }}，系统={{ themeStore.systemTheme }}）</text
+			>
+			<view class="mt-16 flex flex-row flex-wrap">
+				<view v-for="t in themeTokens" :key="t.name" class="w-[33%] flex flex-col items-center py-12">
+					<view class="w-[88rpx] h-[88rpx] rd-16 border-2 border-solid border-line" :class="t.cls"></view>
+					<text class="mt-8 text-24 fw-[700] text-main">{{ t.name }}</text>
+					<text class="mt-2 text-20 text-sub">{{ themeStore.isDark ? t.dark : t.value }}</text>
+				</view>
+			</view>
+			<view class="mt-8 flex flex-row items-center">
+				<text class="text-26 text-primary">primary</text>
+				<text class="ml-24 text-26 text-success">success</text>
+				<text class="ml-24 text-26 text-warning">warning</text>
+				<text class="ml-24 text-26 text-error">error</text>
+			</view>
+			<view class="mt-16 flex flex-row">
+				<hs-button type="primary" class="flex-1">primary 按钮</hs-button>
+				<hs-button type="warn" class="flex-1 ml-16">warn 按钮</hs-button>
+			</view>
+		</hs-card>
+		<!-- 字体图标 playground：点下方图标选中并复制 type，滑杆/色板实时调参 -->
+		<hs-card class="mt-12 ml-30 mr-30 flex flex-col">
+			<text class="fw-[700] text-main">字体图标 hs-icon</text>
+			<text class="mt-4 text-24 text-sub">iconfont.cn「药店」项目 · type 即 font_class · unicode 直显 · 点图标复制 type 并选中</text>
+			<view class="mt-16 flex flex-row items-center justify-center rd-16 bg-gray h-[160rpx]">
+				<hs-icon :type="activeType" :size="iconSize" :color="activeColor" />
+			</view>
+			<view class="mt-16 flex flex-row items-center">
+				<text class="w-[100rpx] shrink-0 text-24 text-sub">尺寸</text>
+				<slider
+					class="flex-1"
+					:value="iconSize"
+					:min="24"
+					:max="96"
+					:step="2"
+					track-class="icon-slider-track"
+					track-active-class="icon-slider-track-active"
+					thumb-class="icon-slider-thumb"
+					@changing="onSizeChanging"
+					@change="onSizeChanging"
+				/>
+				<text class="w-[110rpx] shrink-0 text-24 text-main text-right">{{ iconSize }}rpx</text>
+			</view>
+			<view class="mt-12 flex flex-row items-center">
+				<text class="w-[100rpx] shrink-0 text-24 text-sub">颜色</text>
+				<view v-for="c in colorList" :key="c" class="ml-16 rd-full" :style="swatchStyle(c)" @tap="activeColor = c"></view>
+			</view>
+			<text class="mt-16 text-22 lh-[36rpx] text-sub" @tap="copyUsage">{{ usageCode }}（点我复制）</text>
+		</hs-card>
+		<!-- 图标总览：按业务分组，选中项高亮 -->
+		<hs-card class="mt-12 ml-30 mr-30 flex flex-col">
+			<text class="fw-[700] text-main">图标总览（{{ iconCount }}）</text>
+			<view v-for="group in iconGroups" :key="group.name" class="flex flex-col">
+				<text class="mt-16 text-24 fw-[700] text-sub">{{ group.name }}</text>
+				<view class="flex flex-row flex-wrap">
+					<view v-for="item in group.items" :key="item.type" class="w-[25%] flex flex-col items-center py-16" @tap="pickIcon(item.type)">
+						<hs-icon :type="item.type" :size="44" :color="item.type == activeType ? '#2376F3' : iconIdleColor" />
+						<text class="mt-8 text-22" :class="item.type == activeType ? 'text-primary' : 'text-sub'">{{ item.name }}</text>
+					</view>
+				</view>
+			</view>
+		</hs-card>
+	</hs-screen>
+</template>
+
+<script setup>
+import { useUserStore } from '@/store/user.uts'
+import { useThemeStore } from '@/uni_modules/hs-design/store/theme.uts'
+import { hsThemeTokens } from '@/uni_modules/hs-design/theme.js'
+
+const userStore = useUserStore()
+const themeStore = useThemeStore()
+// 图标总览未选中色随主题（暗黑用主文本色），选中保持品牌蓝
+const iconIdleColor = computed((): string => themeStore.isDark ? '#e5eaf3' : '#12171c')
+
+// ===== 主题色板 =====
+// cls 必须写完整原子类字面量：a-hua-unocss 编译时扫描静态字符串，动态拼接不生成；
+// 且 uni_modules 在插件 exclude 内，字面量必须出现在页面文件里
+const themeSwatchClass : Record<string, string> = {
+	primary: 'bg-primary',
+	success: 'bg-success',
+	warning: 'bg-warning',
+	error: 'bg-error',
+	main: 'bg-main',
+	sub: 'bg-sub',
+	line: 'bg-line',
+	gray: 'bg-gray',
+	white: 'bg-white'
+}
+const themeTokens = hsThemeTokens.map((t) => ({ ...t, cls: themeSwatchClass[t.name] ?? '' }))
+// ===== 触发插槽方式（el-popover 风格）：实例 ref 仅供弹窗内部“关闭”按钮使用 =====
+const visible = ref(false)
+
+const jumpTo = (url : string) => {
+	uni.navigateTo({
+		url
+	})
+}
+
+// ===== 字体图标 hs-icon 演示 =====
+type IconItem = { type: string, name: string }
+// type 即 iconfont.json 里的 font_class（hs-icon 的 ICON_MAP 直接以它为 key），按业务分组展示；
+// 新增图标只需重新下载 iconfont 到 static/iconfont，再在这里登记展示名
+const iconGroups: { name: string, items: IconItem[] }[] = [
+	{
+		name: '库存', items: [
+			{ type: 'icon_kucunpandian', name: '库存盘点' },
+			{ type: 'kucunmingxi', name: '库存明细' },
+			{ type: 'kucunfupan', name: '库存复盘' }
+		]
+	},
+	{
+		name: '门店 / 零售', items: [
+			{ type: 'mendianyaohuo', name: '门店要货' },
+			{ type: 'jinhuo', name: '进货区' },
+			{ type: 'lingshoujilu', name: '零售记录' },
+			{ type: 'a-xiaoshoubeifen23x', name: '销售' },
+			{ type: 'a-shouyintaibeifen23x', name: '收银台' },
+			{ type: 'a-116dingdandingdanmingxishouzhimingxibeifen23x', name: '收支明细' }
+		]
+	},
+	{
+		name: '门诊', items: [
+			{ type: 'a-menzhenyishengbeifen23x', name: '门诊医生' },
+			{ type: 'a-yaopin1beifen', name: '西药开方' },
+			{ type: 'a-traditional-chinese-medicinebeifen', name: '中药开方' },
+			{ type: 'a-fill_yikaichufangbeifen23x', name: '已开处方' },
+			{ type: 'a-shenhebeifen23x', name: '审核' }
+		]
+	},
+	{
+		name: '通用 / 系统', items: [
+			{ type: 'bianji', name: '编辑' },
+			{ type: 'a-dingbu_xiugaimima3x', name: '修改密码' },
+			{ type: 'a-qinglihuancun3x', name: '清理缓存' },
+			{ type: 'a-yiwenshuoming3x', name: '版本说明' },
+			{ type: 'a-guanyuwomen3x', name: '关于我们' },
+			{ type: 'a-login3x', name: '退出登录' }
+		]
+	}
+]
+const iconCount = iconGroups.reduce((n, g) => n + g.items.length, 0)
+const activeType = ref('icon_kucunpandian')
+const iconSize = ref(64)
+const activeColor = ref('#2376F3')
+const colorList = ['#2376F3', '#12171C', '#7C90AB', '#F56C6C', '#18A058', '#F0A020']
+
+const pickIcon = (type: string) => {
+	activeType.value = type
+	uni.setClipboardData({
+		data: type,
+		showToast: false,
+		success: () => {
+			uni.showToast({ title: `已复制 type：${type}`, icon: 'none' })
+		}
+	})
+}
+
+const onSizeChanging = (e: UniSliderChangeEvent) => {
+	iconSize.value = e.detail.value
+}
+
+// 色板：选中项深色描边，其余浅色描边；描边消费主题变量（属性级 var() 合法，变量来自 hs-screen 根节点）
+const swatchStyle = (c: string): string => {
+	const border = c == activeColor.value ? 'var(--hs-text-main)' : 'var(--hs-line)'
+	return `width:48rpx;height:48rpx;background-color:${c};border:4rpx solid ${border};`
+}
+
+const usageCode = computed((): string => `<hs-icon type="${activeType.value}" :size="${iconSize.value}" color="${activeColor.value}" />`)
+
+const copyUsage = () => {
+	uni.setClipboardData({
+		data: usageCode.value,
+		showToast: false,
+		success: () => {
+			uni.showToast({ title: '已复制用法代码', icon: 'none' })
+		}
+	})
+}
+</script>
+
+<style>
+/* slider 蒸汽模式只能通过 external-class（track-class / track-active-class / thumb-class）设置样式，原子类传不进去；
+   颜色消费主题变量（hs-screen 根节点挂载），随亮/暗换色 */
+.icon-slider-track {
+	background-color: var(--hs-line);
+}
+.icon-slider-track-active {
+	background-color: var(--hs-primary);
+}
+.icon-slider-thumb {
+	width: 36rpx;
+	height: 36rpx;
+	border-radius: 999px;
+	background-color: var(--hs-white);
+	border: 4rpx solid var(--hs-primary);
+}
+</style>

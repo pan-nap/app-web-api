@@ -1,0 +1,149 @@
+{
+  "id": "4826093",
+  "name": "药店",
+  "font_family": "iconfont",
+  "css_prefix_text": "icon-",
+  "description": "",
+  "glyphs": [
+    {
+      "icon_id": "1778576",
+      "name": "库存明细",
+      "font_class": "kucunmingxi",
+      "unicode": "e646",
+      "unicode_decimal": 58950
+    },
+    {
+      "icon_id": "3721969",
+      "name": "库存复盘",
+      "font_class": "kucunfupan",
+      "unicode": "e63f",
+      "unicode_decimal": 58943
+    },
+    {
+      "icon_id": "13761592",
+      "name": "icon_库存盘点",
+      "font_class": "icon_kucunpandian",
+      "unicode": "e625",
+      "unicode_decimal": 58917
+    },
+    {
+      "icon_id": "42860390",
+      "name": "门店要货",
+      "font_class": "mendianyaohuo",
+      "unicode": "e799",
+      "unicode_decimal": 59289
+    },
+    {
+      "icon_id": "47365917",
+      "name": "零售记录",
+      "font_class": "lingshoujilu",
+      "unicode": "e605",
+      "unicode_decimal": 58885
+    },
+    {
+      "icon_id": "7051589",
+      "name": "进货区",
+      "font_class": "jinhuo",
+      "unicode": "e643",
+      "unicode_decimal": 58947
+    },
+    {
+      "icon_id": "43418734",
+      "name": "版本说明",
+      "font_class": "a-yiwenshuoming3x",
+      "unicode": "e614",
+      "unicode_decimal": 58900
+    },
+    {
+      "icon_id": "43418729",
+      "name": "修改密码",
+      "font_class": "a-dingbu_xiugaimima3x",
+      "unicode": "e615",
+      "unicode_decimal": 58901
+    },
+    {
+      "icon_id": "43418731",
+      "name": "销售",
+      "font_class": "a-xiaoshoubeifen23x",
+      "unicode": "e616",
+      "unicode_decimal": 58902
+    },
+    {
+      "icon_id": "43418730",
+      "name": "退出登录",
+      "font_class": "a-login3x",
+      "unicode": "e617",
+      "unicode_decimal": 58903
+    },
+    {
+      "icon_id": "43418728",
+      "name": "审核",
+      "font_class": "a-shenhebeifen23x",
+      "unicode": "e618",
+      "unicode_decimal": 58904
+    },
+    {
+      "icon_id": "43418726",
+      "name": "收银台",
+      "font_class": "a-shouyintaibeifen23x",
+      "unicode": "e619",
+      "unicode_decimal": 58905
+    },
+    {
+      "icon_id": "43418727",
+      "name": "门诊医生",
+      "font_class": "a-menzhenyishengbeifen23x",
+      "unicode": "e61a",
+      "unicode_decimal": 58906
+    },
+    {
+      "icon_id": "43418725",
+      "name": "收支明细",
+      "font_class": "a-116dingdandingdanmingxishouzhimingxibeifen23x",
+      "unicode": "e61b",
+      "unicode_decimal": 58907
+    },
+    {
+      "icon_id": "43418737",
+      "name": "已开处方",
+      "font_class": "a-fill_yikaichufangbeifen23x",
+      "unicode": "e610",
+      "unicode_decimal": 58896
+    },
+    {
+      "icon_id": "43418736",
+      "name": "中药开方",
+      "font_class": "a-traditional-chinese-medicinebeifen",
+      "unicode": "e611",
+      "unicode_decimal": 58897
+    },
+    {
+      "icon_id": "43418735",
+      "name": "清理缓存",
+      "font_class": "a-qinglihuancun3x",
+      "unicode": "e60f",
+      "unicode_decimal": 58895
+    },
+    {
+      "icon_id": "43418733",
+      "name": "关于我们",
+      "font_class": "a-guanyuwomen3x",
+      "unicode": "e612",
+      "unicode_decimal": 58898
+    },
+    {
+      "icon_id": "43418732",
+      "name": "西药开方",
+      "font_class": "a-yaopin1beifen",
+      "unicode": "e613",
+      "unicode_decimal": 58899
+    },
+    {
+      "icon_id": "11372640",
+      "name": "编辑",
+      "font_class": "bianji",
+      "unicode": "e8ac",
+      "unicode_decimal": 59564
+    }
+  ]
+}

@@ -2,12 +2,12 @@
 	<hs-screen title2="IM 聊天">
 		<template #title>
 			<text class="text-34 fw-[600] text-[#333] mr-12">IM 聊天</text>
-			<text :class="imStore.state.loginStatus == 2 ? 'text-[#4caf50]' : 'text-[#bbb]'" class="text-20 mr-8">●</text>
-			<text class="text-24 text-[#888]">{{ imStore.state.statusText }}</text>
+			<text :class="imStore.info.loginStatus == 2 ? 'text-[#4caf50]' : 'text-[#bbb]'" class="text-20 mr-8">●</text>
+			<text class="text-24 text-[#888]">{{ imStore.info.statusText }}</text>
 		</template>
 
 		<!-- 未登录：登录表单 -->
-		<view class="flex-1 flex flex-col px-32 pt-40 pb-40" v-if="!imStore.state.isLoggedIn">
+		<view class="flex-1 flex flex-col px-32 pt-40 pb-40" v-if="!imStore.info.isLoggedIn">
 			<view class="mb-40">
 				<text class="text-40 fw-[700] text-[#333]">登录 IM</text>
 				<view class="mt-12">
@@ -50,14 +50,14 @@
 
 			<view
 				class="h-96 bg-[#1976d2] rd-16 flex items-center justify-center mt-20"
-				:class="imStore.state.loginStatus == 1 ? 'bg-[#ccc]' : ''"
+				:class="imStore.info.loginStatus == 1 ? 'bg-[#ccc]' : ''"
 				@tap="handleLogin"
 			>
-				<text class="text-32 text-white fw-[600]">{{ imStore.state.loginStatus == 1 ? "登录中..." : "登录" }}</text>
+				<text class="text-32 text-white fw-[600]">{{ imStore.info.loginStatus == 1 ? "登录中..." : "登录" }}</text>
 			</view>
 
-			<button type="primary" class="mt-20" v-if="imStore.state.errorText.length > 0">
-				{{ imStore.state.errorText }}
+			<button type="primary" class="mt-20" v-if="imStore.info.errorText.length > 0">
+				{{ imStore.info.errorText }}
 			</button>
 		</view>
 	</hs-screen>
@@ -76,7 +76,7 @@ const loginUserSig = ref("eJwtzMEKgkAUheF3ueuQcezqKLSIQCIKwspqWcxNbqEMajYRvXuTuj
 // ========== 登录 ==========
 
 function handleLogin(): void {
-  if(imStore.state.loginStatus == 1) return;
+  if(imStore.info.loginStatus == 1) return;
   imStore.login(sdkAppId.value, loginUserId.value, loginUserSig.value);
 }
 </script>

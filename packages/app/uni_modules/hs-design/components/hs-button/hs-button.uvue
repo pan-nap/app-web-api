@@ -1,30 +1,212 @@
 <template>
-	<button class="hs-button" v-bind="attrs" :loading="loading" @tap="handleClick">
-		<slot></slot>
-	</button>
+	<view ref="buttonEl" class="hs-button" :class="rootClass" :style="rootStyle" @touchstart.stop="onTouchStart" @tap="handleClick">
+		<!-- 波纹层：绝对定位圆形 view，先渲染再靠 transition 扩散；元素本身不 flatten 才能跑动画 -->
+		<view
+			v-for="r in ripples"
+			:key="r.id"
+			class="hs-button__ripple"
+			:class="r.active ? 'hs-button__ripple--on' : 'hs-button__ripple--init'"
+			:style="rippleStyle(r)"
+		></view>
+		<text v-if="loading" class="hs-button__label" :class="labelClass">加载中…</text>
+		<text v-else class="hs-button__label" :class="labelClass"><slot></slot></text>
+	</view>
 </template>
 
 <script setup>
-defineOptions({
-	inheritAttrs: false
-})
+import { hsTheme, hsDarkTheme } from '../../theme.js'
+import { useThemeStore } from '../../store/theme.uts'
 
-const props = withDefaults(defineProps<{
-	onClick?: () => Promise<void>
-}>(), {})
+const themeStore = useThemeStore()
 
-const attrs = useAttrs()
-const loading = ref(false)
+const props = withDefaults(
+	defineProps<{
+		onClick?: () => Promise<void>;
+		type?: string; // primary | default | warn
+		disabled?: boolean;
+		rippleColor?: string;
+		rippleDuration?: number;
+	}>(),
+	{
+		type: "default",
+		disabled: false,
+		rippleColor: "rgba(255,255,255,0.55)",
+		rippleDuration: 450
+	}
+);
+
+const loading = ref(false);
+
+// ===== 点击脉冲（1.1 缩放 200ms） =====
+// 前 100ms 1→1.1，后 100ms 1.1→1；transition-duration 各 100ms，合计 200ms
+const pressed = ref(false);
+let pulseTimer : number | null = null;
+
+const rootStyle = computed(() => {
+	// 参考 el-button：根节点只定义按钮自身需要的组件级变量（--hs-button-*），
+	// 值从主题色板取字面量（App 端变量值不能嵌套 var()），暗黑切换时随 isDark 重算
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	return {
+		'--hs-button-bg-color': palette['--hs-gray'],
+		'--hs-button-text-color': palette['--hs-text-main'],
+		'--hs-button-primary-bg-color': palette['--hs-primary'],
+		'--hs-button-primary-text-color': '#ffffff',
+		'--hs-button-warn-bg-color': palette['--hs-error'],
+		'--hs-button-warn-text-color': '#ffffff',
+		'transform': `scale(${pressed.value ? 1.01 : 1})`
+	}
+});
+
+// ===== 波纹状态 =====
+type Ripple = {
+	id : number;
+	left : number;
+	top : number;
+	size : number;
+	active : boolean;
+};
+
+const ripples = ref<Ripple[]>([]);
+const buttonEl = ref<UniElement | null>(null);
+let seq = 1;
+
+const rootClass = computed(() => {
+	const arr : string[] = [];
+	if (props.type == "primary") arr.push("hs-button--primary");
+	else if (props.type == "warn") arr.push("hs-button--warn");
+	else arr.push("hs-button--default");
+	if (props.disabled) arr.push("hs-button--disabled");
+	return arr;
+});
+
+const labelClass = computed(() => {
+	if (props.type == "primary") return "hs-button__label--primary";
+	if (props.type == "warn") return "hs-button__label--warn";
+	return "hs-button__label--default";
+});
+
+function rippleStyle(r : Ripple) : string {
+	return `left:${r.left}px;top:${r.top}px;width:${r.size}px;height:${r.size}px;background-color:${props.rippleColor};transition-duration:${props.rippleDuration}ms;`;
+}
+
+function onTouchStart(e : UniTouchEvent) {
+	if (props.disabled) return;
+	// 脉冲：先展开到 1.1，100ms 后回到 1（transition 会自动跑后半段）
+	if (pulseTimer != null) {
+		clearTimeout(pulseTimer);
+		pulseTimer = null;
+	}
+	pressed.value = true;
+	pulseTimer = setTimeout(() => {
+		pressed.value = false;
+		pulseTimer = null;
+	}, 100);
+	const rect = buttonEl.value?.getBoundingClientRect();
+	if (rect == null) return;
+	const t = e.touches[0];
+	const relX = t.clientX - rect.left;
+	const relY = t.clientY - rect.top;
+	// 直径取长边 2 倍：任何角落按下都能覆盖全区域
+	const size = Math.max(rect.width, rect.height) * 2;
+	const id = seq++;
+	const item : Ripple = {
+		id: id,
+		left: relX - size / 2,
+		top: relY - size / 2,
+		size: size,
+		active: false
+	};
+	ripples.value.push(item);
+	// 先渲染 init 态（scale=0），nextTick 切 on 态（scale=1）触发 transition
+	nextTick(() => {
+		const target = ripples.value.find((v) => v.id == id);
+		if (target != null) target.active = true;
+	});
+	setTimeout(() => {
+		ripples.value = ripples.value.filter((v) => v.id != id);
+	}, props.rippleDuration + 80);
+}
 
 async function handleClick() {
-	if (loading.value) return
-	loading.value = true
+	if (loading.value || props.disabled) return;
+	if (props.onClick == null) return; // 外部走 @tap fallthrough，无需拦截
+	loading.value = true;
 	try {
-		if (props.onClick != null) {
-			await props.onClick()
-		}
+		await props.onClick();
 	} finally {
-		loading.value = false
+		loading.value = false;
 	}
 }
+
+// 卸载时清理未完成的脉冲定时器，避免回调写回已销毁实例
+onUnmounted(() => {
+	if (pulseTimer != null) {
+		clearTimeout(pulseTimer);
+		pulseTimer = null;
+	}
+});
 </script>
+
+<style>
+.hs-button {
+	position: relative;
+	overflow: hidden;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	padding: 0 20px;
+	min-height: 44px;
+	border-radius: 6px;
+	background-color: var(--hs-button-bg-color);
+	/* 点击脉冲：transform 走 100ms 过渡，前后两段共 200ms */
+	transition-property: transform;
+	transition-duration: 100ms;
+	transition-timing-function: ease-out;
+}
+.hs-button__label {
+	position: relative;
+	font-size: 15px;
+	font-weight: 700;
+	text-align: center;
+}
+.hs-button__label--default {
+	color: var(--hs-button-text-color);
+}
+.hs-button__label--primary {
+	color: var(--hs-button-primary-text-color);
+}
+.hs-button__label--warn {
+	color: var(--hs-button-warn-text-color);
+}
+.hs-button__ripple {
+	position: absolute;
+	border-radius: 999px;
+	pointer-events: none;
+	transition-property: opacity, transform;
+	transition-timing-function: ease-out;
+}
+.hs-button__ripple--init {
+	opacity: 0.55;
+	transform: scale(0);
+}
+.hs-button__ripple--on {
+	opacity: 0;
+	transform: scale(1);
+}
+/* type: primary */
+.hs-button--primary {
+	background-color: var(--hs-button-primary-bg-color);
+}
+/* type: default */
+.hs-button--default {
+	background-color: var(--hs-button-bg-color);
+}
+/* type: warn */
+.hs-button--warn {
+	background-color: var(--hs-button-warn-bg-color);
+}
+.hs-button--disabled {
+	opacity: 0.6;
+}
+</style>

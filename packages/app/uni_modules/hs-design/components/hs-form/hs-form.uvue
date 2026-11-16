@@ -5,57 +5,70 @@
 </template>
 
 <script setup>
-import type { FormContext, FormRules, ItemCtx } from '../../types/form'
+import type { FormContext, FormRules, ItemCtx } from '../../types/form.uts'
 
 type Props = {
-  model: any
+  model?: any
   rules?: FormRules
 }
 
 // props
 const props = defineProps<Props>()
 
-// 子项收集
-const itemCtxList = ref<ItemCtx[]>([])
+// 子项收集：不参与模板渲染，用普通数组即可（蒸汽模式下少一层响应式代理）
+const itemCtxList: ItemCtx[] = []
 
-// 注册/注销子项
+// 注册/注销子项：同 prop 重复注册时原地替换，保证校验顺序和 DOM 顺序一致
 const registerItem = (ctx: ItemCtx) => {
-  itemCtxList.value = itemCtxList.value.filter((item: ItemCtx): boolean => item.prop !== ctx.prop)
-  itemCtxList.value.push(ctx)
+  const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === ctx.prop)
+  if (index >= 0) {
+    itemCtxList[index] = ctx
+  } else {
+    itemCtxList.push(ctx)
+  }
 }
 const unRegisterItem = (prop: string) => {
   if (prop.length == 0) {
     return
   }
-  itemCtxList.value = itemCtxList.value.filter(it => it.prop !== prop)
+  const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === prop)
+  if (index >= 0) {
+    itemCtxList.splice(index, 1)
+  }
 }
 
-// 全局校验
-const validate = () => {
-  let pass = true
-  itemCtxList.value.forEach(item => {
-    if (!item.validate()) pass = false
+// 全局校验：reject 时带上未通过的字段，避免调用方 catch 到 undefined
+const validate = (): Promise<void> => {
+  const failed: string[] = []
+  itemCtxList.forEach((item: ItemCtx): void => {
+    if (!item.validate()) {
+      failed.push(item.prop)
+    }
   })
-  if(pass) {
+  if (failed.length == 0) {
     return Promise.resolve()
   }
-  return Promise.reject()
+  return Promise.reject(new Error('表单校验未通过：' + failed.join('、')))
 }
 
-const getValue = (prop: string): string => {
+// 蒸汽模式逻辑层就是 js，直接按普通对象取值，不再 JSON 深拷整个 model
+const getValue = (prop: string): any => {
   if (prop.length == 0) {
-    return ''
+    return null
   }
-  const model = JSON.parse(JSON.stringify(props.model)) as Record<string, any>
-  const value = model[prop]
-  return value != null ? value as string : ''
+  const model = props.model
+  if (model == null) {
+    return null
+  }
+  return (model as Record<string, any>)[prop]
 }
 
 // 清空全部错误
 const clearValidate = () => {
-  itemCtxList.value.forEach(item => item.clearError())
+  itemCtxList.forEach((item: ItemCtx): void => item.clearError())
 }
 
+// rules 每次现取：不能在 setup 期做快照，否则父页面改了 rules 不生效
 const getRules = (): FormRules => {
   const rules = props.rules
   if (rules == null) {
@@ -64,11 +77,9 @@ const getRules = (): FormRules => {
   return rules as FormRules
 }
 
-const normalizedRules = getRules()
-
 // 注入给子组件
 const formContext: FormContext = {
-  rules: normalizedRules,
+  getRules,
   getValue,
   registerItem,
   unRegisterItem
@@ -79,8 +90,4 @@ provide('hsForm', formContext)
 // 暴露实例方法
 defineExpose({ validate, clearValidate })
 </script>
-<style>
-.hs-form {
-	padding: 30rpx;
-}
-</style>
+<style></style>

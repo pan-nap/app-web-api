@@ -3,23 +3,23 @@
 	<hs-screen title2="IM 聊天" :scroll="false">
 		<template #title>
 			<text class="text-34 fw-[600] text-[#333] mr-12">IM 聊天</text>
-			<text :class="imStore.state.loginStatus == 2 ? 'text-[#4caf50]' : 'text-[#bbb]'" class="text-20 mr-8">●</text>
-			<text class="text-24 text-[#888]">{{ imStore.state.statusText }}</text>
+			<text :class="imStore.info.loginStatus == 2 ? 'text-[#4caf50]' : 'text-[#bbb]'" class="text-20 mr-8">●</text>
+			<text class="text-24 text-[#888]">{{ imStore.info.statusText }}</text>
 		</template>
 		<template #right>
-			<text @tap="imStore.state.isLoggedIn ? handleLogout() : null" class="text-28 text-[#e53935]" v-if="imStore.state.isLoggedIn">登出</text>
+			<text @tap="imStore.info.isLoggedIn ? handleLogout() : null" class="text-28 text-[#e53935]" v-if="imStore.info.isLoggedIn">登出</text>
 		</template>
 
 		<!-- 错误提示 -->
-		<view v-if="imStore.state.errorText.length > 0" class="px-24 pt-16">
+		<view v-if="imStore.info.errorText.length > 0" class="px-24 pt-16">
 			<view class="bg-[#fff3f3] rd-12 px-24 py-16 flex flex-row items-center justify-between">
-				<text class="text-26 text-[#e53935] flex-1">{{ imStore.state.errorText }}</text>
+				<text class="text-26 text-[#e53935] flex-1">{{ imStore.info.errorText }}</text>
 				<text class="text-28 text-[#999] ml-16" @tap="clearError">✕</text>
 			</view>
 		</view>
 
 		<!-- 已登录：聊天界面 -->
-		<view class="flex-1 flex flex-col" v-if="imStore.state.isLoggedIn">
+		<view class="flex-1 flex flex-col" v-if="imStore.info.isLoggedIn">
 			<!-- 聊天对象设置 -->
 			<view class="flex flex-row items-center px-24 py-16 bg-white" style="border-bottom: 1rpx solid #e5e5e5">
 				<text class="text-26 text-[#555] mr-12">聊天对象：</text>
@@ -27,7 +27,7 @@
 					class="flex-1 h-72 bg-[#f5f5f5] rd-12 px-20 text-28 text-[#333]"
 					type="text"
 					placeholder="输入对方用户 ID"
-					v-model="imStore.state.peerUserId"
+					v-model="imStore.info.peerUserId"
 				/>
 				<view class="ml-16 px-24 py-12 bg-[#e3f2fd] rd-12" @tap="loadHistory">
 					<text class="text-24 text-[#1976d2]">加载记录</text>
@@ -35,17 +35,17 @@
 			</view>
 
 			<!-- 消息列表 -->
-			<scroll-view class="flex-1 px-24" :scroll-into-view="imStore.state.scrollAnchor" @scrolltolower="loadMoreHistory">
+			<scroll-view class="flex-1 px-24" :scroll-into-view="imStore.info.scrollAnchor" @scrolltolower="loadMoreHistory">
 				<view class="pt-20">
-					<view v-if="imStore.state.messages.length == 0" class="flex items-center justify-center pt-200">
+					<view v-if="imStore.info.messages.length == 0" class="flex items-center justify-center pt-200">
 						<text class="text-28 text-[#bbb]">暂无消息，输入对方 ID 后发送第一条消息吧</text>
 					</view>
 					<view
-						v-for="(msg, index) in imStore.state.messages"
+						v-for="(msg, index) in imStore.info.messages"
 						:key="index"
 						:id="'msg-' + index"
 						class="flex flex-col mb-20"
-						:class="msg.isSelf ? 'items-flex-end' : 'items-flex-start'"
+						:class="msg.isSelf ? 'items-end' : 'items-start'"
 					>
 						<!-- 消息发送者 -->
 						<text class="text-22 text-[#999] mb-6 px-8" v-if="!msg.isSelf">{{ msg.sender }}</text>
@@ -149,7 +149,7 @@
 		</view>
 
 		<!-- 未登录 -->
-		<view v-if="!imStore.state.isLoggedIn" class="flex-1 flex items-center justify-center">
+		<view v-if="!imStore.info.isLoggedIn" class="flex-1 flex items-center justify-center">
 			<text class="text-28 text-[#999]">请先登录 IM</text>
 		</view>
 	</hs-screen>
@@ -175,7 +175,7 @@ function handleLogout() : void {
 }
 
 function clearError() : void {
-	imStore.state.errorText = "";
+	imStore.info.errorText = "";
 }
 
 // ========== 消息收发 ==========
@@ -344,7 +344,7 @@ function loadHistory() : void {
 }
 
 function loadMoreHistory() : void {
-	const msgs = imStore.state.messages;
+	const msgs = imStore.info.messages;
 	if (msgs.length > 0) {
 		imStore.fetchC2CMessageList(msgs[0].msgId);
 	}

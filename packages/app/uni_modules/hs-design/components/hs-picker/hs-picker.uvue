@@ -1,0 +1,171 @@
+<template>
+	<view class="hs-picker" :style="rootStyle">
+		<!-- 默认插槽 = 触发元素（对齐 hs-dialog 的 popover 风格），不需要触发元素时直接 ref.open() -->
+		<view @tap="open">
+			<slot></slot>
+		</view>
+		<page-container :show="visible" position="bottom" :round="true" :overlay="true" :close-on-slide-down="true" @afterleave="visible = false">
+			<!-- 弹层内容再挂一份主题变量：page-container 弹出层不保证在根节点子树内，变量继承可能断 -->
+			<view class="hs-picker__panel" :style="rootStyle">
+				<!-- 头部：取消 / 标题 / 确定 -->
+				<view class="hs-picker__header">
+					<text class="hs-picker__cancel" @tap="close">取消</text>
+					<text class="hs-picker__title">{{ title }}</text>
+					<text class="hs-picker__confirm" @tap="onConfirm">确定</text>
+				</view>
+				<view class="hs-picker__divider"></view>
+				<scroll-view class="hs-picker__list">
+					<view v-for="(opt, idx) in options" :key="`${labelKey}-${idx}`" class="hs-picker__item" @tap="selectedIndex = idx">
+						<text class="hs-picker__itemText" :class="selectedIndex == idx ? 'hs-picker__itemText--active' : 'hs-picker__itemText--normal'">
+							{{ optionLabel(opt) }}
+						</text>
+					</view>
+				</scroll-view>
+				<!-- 底部安全区占位 -->
+				<view :style="{ height: `${safeBottom}px` }"></view>
+			</view>
+		</page-container>
+	</view>
+</template>
+
+<script setup>
+import { hsTheme, hsDarkTheme } from '../../theme.js'
+import { useThemeStore } from '../../store/theme.uts'
+
+const themeStore = useThemeStore()
+
+// 参考 hs-button：根节点只定义选择器自身需要的组件级变量，值从色板按亮/暗取字面量
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	return {
+		'--hs-picker-bg-color': palette['--hs-white'],
+		'--hs-picker-cancel-color': palette['--hs-text-sub'],
+		'--hs-picker-title-color': palette['--hs-text-main'],
+		'--hs-picker-confirm-color': palette['--hs-primary'],
+		'--hs-picker-divider-color': palette['--hs-line'],
+		'--hs-picker-item-color': palette['--hs-text-main'],
+		'--hs-picker-active-color': palette['--hs-primary']
+	}
+})
+
+// 通用单选下拉（底部弹出列表），替代原 uv-picker 的滚轮选择：
+// 盘库仓库/货位/状态等选项量少（<20），点选比滚轮更快，也避免封装 uvue 滚轮组件的性能开销。
+type Props = {
+	title?: string
+	// 选项数组（后端原始对象即可，无需先映射）
+	options?: any[]
+	// 展示字段名，如 repertory_name / goodseat_name / name
+	labelKey?: string
+	// 打开时高亮的当前值（按 labelKey 匹配）
+	currentValue?: string
+}
+
+const props = withDefaults(defineProps<Props>(), {
+	title: '请选择',
+	options: (): any[] => [],
+	labelKey: 'name',
+	currentValue: ''
+})
+
+const emit = defineEmits<{
+	(e: 'confirm', item: any): void
+}>()
+
+const { safeAreaInsets = { bottom: 0 } } = uni.getWindowInfo()
+const safeBottom = safeAreaInsets.bottom ?? 0
+
+const visible = ref(false)
+const selectedIndex = ref(0)
+
+function optionLabel(opt: any): string {
+	return opt != null ? `${opt[props.labelKey] ?? ''}` : ''
+}
+
+/** 打开时按 currentValue 定位高亮；找不到（含未选）回到第一项 */
+const open = () => {
+	const idx = props.options.findIndex((opt: any): boolean => optionLabel(opt) == props.currentValue)
+	selectedIndex.value = idx >= 0 ? idx : 0
+	visible.value = true
+}
+
+const close = () => {
+	visible.value = false
+}
+
+const onConfirm = () => {
+	const item = props.options[selectedIndex.value]
+	if (item != null) {
+		emit('confirm', item)
+	}
+	close()
+}
+
+defineExpose({ open, close })
+</script>
+
+<style>
+/* 组件库统一 BEM 手写样式（不引用 unocss 原子类，组件样式隔离引用不到页面全局 class）；
+   数值与原原子类等价：px-30→30rpx、text-28/30→28/30rpx、h-[88rpx]→88rpx */
+/* 面板容器 */
+.hs-picker__panel {
+	display: flex;
+	flex-direction: column;
+	background-color: var(--hs-picker-bg-color);
+}
+/* 头部工具栏（横排，取消/标题/确定 两端对齐） */
+.hs-picker__header {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: space-between;
+	height: 88rpx;
+	padding-left: 30rpx;
+	padding-right: 30rpx;
+}
+.hs-picker__cancel {
+	font-size: 28rpx;
+	color: var(--hs-picker-cancel-color);
+}
+.hs-picker__title {
+	font-size: 30rpx;
+	font-weight: 700;
+	color: var(--hs-picker-title-color);
+}
+.hs-picker__confirm {
+	font-size: 28rpx;
+	color: var(--hs-picker-confirm-color);
+}
+/* 头部分隔线 */
+.hs-picker__divider {
+	height: 2rpx;
+	background-color: var(--hs-picker-divider-color);
+}
+.hs-picker__list {
+	max-height: 560rpx;
+}
+/* 选项行 */
+.hs-picker__item {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+	height: 96rpx;
+	padding-left: 30rpx;
+	padding-right: 30rpx;
+	border-bottom-style: solid;
+	border-bottom-width: 2rpx;
+	border-bottom-color: var(--hs-picker-divider-color);
+}
+/* 选项文字：样式不继承，字体属性必须落在 text 上 */
+.hs-picker__itemText {
+	font-size: 30rpx;
+	color: var(--hs-picker-item-color);
+}
+.hs-picker__itemText--active {
+	font-weight: 700;
+	color: var(--hs-picker-active-color);
+}
+.hs-picker__itemText--normal {
+	color: var(--hs-picker-item-color);
+}
+</style>

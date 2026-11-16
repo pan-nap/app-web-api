@@ -1,0 +1,73 @@
+import { defineStore } from "pinia";
+import { hsThemeStyle, hsDarkThemeStyle } from "../theme.js";
+
+// 主题模式持久化键（仅存模式字符串，无需过期/JSON 包装，直接用 uni storage）
+const THEME_MODE_KEY = "HS_THEME_MODE";
+
+/**
+ * hs-design 主题 store（暗黑模式单一状态源，与组件库强相关，随库分发）
+ *
+ *
+ * - mode：用户设置 light / dark / auto（跟随系统），持久化，默认 auto；
+ * - systemTheme：App 取 osTheme（uni.getDeviceInfo + onOsThemeChange），
+ *   Web/小程序取 hostTheme（uni.getAppBaseInfo + onHostThemeChange），
+ *   API 见官方暗黑主题适配教程 uni-app-x/api/theme-change.html；
+ * - isDark：mode=dark 或（mode=auto 且系统暗）；
+ * - themeStyle：当前亮/暗的全量 --hs-* 变量串，挂页面根节点（hs-screen）与
+ *   hs-dialog 弹层内容（插槽消费全局令牌且脱离根子树），页面原子类随之换色；
+ * - 组件级变量（hs-button 等）由组件从 hsTheme/hsDarkTheme 色板构建 rootStyle 对象（isDark 驱动重算）。
+ *
+ * 库内组件相对引用（../../store/theme.uts）；宿主页面/组件用
+ * `@/uni_modules/hs-design/store/theme.uts`。依赖宿主已 app.use(createPinia())
+ * （pinia 由 uni-app x 编译器内置，HBuilderX 5.25+）。
+ *
+ * 监听在 store 首次初始化时注册一次（pinia 单例）；hs-screen 每页都用，
+ * 首个页面渲染即完成初始化，无需在 App.uvue 再挂一遍。
+ */
+export const useThemeStore = defineStore("hsTheme", () => {
+	// 用户设置：light / dark / auto（UTS 不支持字符串字面量联合类型，用 string + 校验）
+	const mode = ref<string>("auto");
+	const storedMode = uni.getStorageSync(THEME_MODE_KEY);
+	if (storedMode == "light" || storedMode == "dark" || storedMode == "auto") {
+		mode.value = storedMode as string;
+	}
+
+	// 系统/宿主主题（auto 模式的跟随目标）
+	const systemTheme = ref<string>("light");
+	// #ifdef APP
+	systemTheme.value = uni.getDeviceInfo().osTheme ?? "light";
+	uni.onOsThemeChange((res: OsThemeChangeResult) => {
+		systemTheme.value = res.osTheme;
+	});
+	// #endif
+	// #ifdef WEB || MP-WEIXIN
+	systemTheme.value = uni.getAppBaseInfo().hostTheme ?? "light";
+	uni.onHostThemeChange((res) => {
+		systemTheme.value = res.hostTheme;
+	});
+	// #endif
+
+	const isDark = computed<boolean>((): boolean => {
+		return mode.value == "dark" || (mode.value == "auto" && systemTheme.value == "dark");
+	});
+
+	// 当前主题的全量变量串（页面根节点 / 弹层 / 存量组件挂载用）
+	const themeStyle = computed<string>((): string => {
+		return isDark.value ? hsDarkThemeStyle : hsThemeStyle;
+	});
+
+	/** 切换主题模式：light / dark / auto，持久化并同步 App 原生主题 */
+	function setMode(m: string): void {
+		if (m != "light" && m != "dark" && m != "auto") {
+			return;
+		}
+		mode.value = m;
+		uni.setStorageSync(THEME_MODE_KEY, m);
+		// #ifdef APP
+		// 同步 appTheme：框架自带 UI（showModal/showActionSheet 等）与 theme.json 页面样式跟随
+		uni.setAppTheme({ theme: m });
+		// #endif
+	}
+
+	return { mode, systemTheme, isDark, themeStyle, setMode };
+});

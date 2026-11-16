@@ -1,6 +1,6 @@
 {
-	"baseUrl": "http://192.168.10.74:3001",
-	"mqttUrl": "192.168.10.74",
+	"baseUrl": "http://192.168.1.165:3001",
+	"mqttUrl": "192.168.1.165",
 	"mqttPort": 8098,
 	"stompUrl": "dev.huasuerp.com",
 	"stompPort": 6060,

@@ -47,7 +47,7 @@ onAppHide(() => {});
 在 `App.uvue` 的 `globalData` 中定义的数据，可在任意页面通过 `getApp().globalData` 读写。修改后界面不会自动更新。
 
 - 没有 `this.globalData`，只能通过 `getApp().globalData` 读取，且部分生命周期回调时 App 实例可能尚未初始化，要注意时机。
-- **蒸汽模式坑**：Android/iOS 的 **uts 插件环境不支持 `globalData`**（鸿蒙仅页面 script 为 ArkTS 驱动时可用）；需跨页面与插件共享的数据用 pinia store 或插件自有存储。
+- **蒸汽模式坑**：Android/iOS 的 **uts 插件环境不支持 `globalData`**（鸿蒙仅页面 script 为 ArkTS 驱动时可用）；需跨页面与插件共享的数据用 pinia store（写法与 `main.uts` 挂载见 [状态管理](state-management.md)）或插件自有存储。
 
 ## 注意
 

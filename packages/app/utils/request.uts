@@ -70,7 +70,7 @@ function buildRequestHeader() {
 		"Content-Type": "application/json"
 	};
 	if (userStore.isLogin()) {
-		header["Authorization"] = "Bearer " + userStore.state.access_token;
+		header["Authorization"] = "Bearer " + userStore.info.access_token;
 	}
 	return header;
 }
@@ -81,7 +81,7 @@ export default function request<T = any>(url: string, data: any, method: Request
 	const requestData = Object.assign(other, {
 		other_log_info: {
 			...other_log_info,
-			pageTitle: userStore.state.pageTitle,
+			pageTitle: userStore.info.pageTitle,
 			device: systemInfo.uniPlatform,
 			browser: systemInfo.system,
 			os: systemInfo.deviceType,

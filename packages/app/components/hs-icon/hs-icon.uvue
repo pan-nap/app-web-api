@@ -1,0 +1,61 @@
+<template>
+	<text class="hs-icon" :style="rootStyle">{{ char }}</text>
+</template>
+
+<script setup>
+import ICONFONT from '/static/iconfont/iconfont.json'
+// 字体图标：iconfont.cn 项目「药店」(id 4826093)，字体文件在 static/iconfont/
+// App 端不支持伪元素，统一 unicode 直显（官方推荐写法，text 上可再叠加 flatten 提升性能）
+// type 直接用 iconfont 的 font_class（与 iconfont.json 一致，demo 页可点击复制）
+// 新增图标流程：iconfont.cn 项目加图标 → 下载替换 static/iconfont 全部文件即可，ICON_MAP 自动重建
+const ICON_MAP: Record<string, string> = {}
+ICONFONT.glyphs.forEach((glyph) => {
+	// 用 JSON 里现成的十进制码点转字符（不要用 '\u' 模板拼接：得到的是字面量文本，不是图标字符）
+	const codePoint = glyph.unicode_decimal ?? parseInt(glyph.unicode, 16)
+	ICON_MAP[glyph.font_class] = String.fromCharCode(codePoint)
+})
+
+
+type Props = {
+	type?: string
+	size?: number | string
+	color?: string
+}
+
+const props = withDefaults(defineProps<Props>(), {
+	type: '',
+	size: 32,
+	color: ''
+})
+
+const char = computed((): string => {
+	if (props.type == '') return ''
+	const code = ICON_MAP[props.type]
+	if (code == null) {
+		console.warn(`[hs-icon] 未注册的图标类型：${props.type}`)
+		return ''
+	}
+	return code
+})
+
+// 数字按 rpx 处理；字符串原样透传（需带单位，如 '20px' / '40rpx'）；color 留空则继承父级颜色
+const rootStyle = computed((): string => {
+	const size = typeof props.size == 'number' ? `${props.size}rpx` : props.size
+	let style = `font-size:${size};`
+	if (props.color != '') style += `color:${props.color};`
+	return style
+})
+</script>
+
+<style>
+/* 字体文件必须放 static 目录才会被打进包；Android / 鸿蒙只支持 ttf、otf，故固定加载 ttf。
+   注意：iOS 按字体文件内部真实名注册，当前文件内名仍是默认 iconfont，
+   发 iOS 前需在 iconfont.cn 项目设置把 FontFamily 改为 hs-icon 后重新下载替换，避免注册冲突显示为 ? */
+@font-face {
+	font-family: hs-icon;
+	src: url("/static/iconfont/iconfont.ttf");
+}
+.hs-icon {
+	font-family: hs-icon;
+}
+</style>

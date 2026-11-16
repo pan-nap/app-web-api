@@ -1,5 +1,5 @@
 <template>
-	<view class="hs-form-item">
+	<view class="hs-form-item" :style="rootStyle">
 		<text v-if="label" class="hs-form-item__label">{{ label }}</text>
 		<view class="hs-form-item__field">
 			<view class="hs-form-item__slot">
@@ -11,7 +11,20 @@
 </template>
 
 <script setup>
-import type { FormContext, FormItemContext, FormRule, FormRules, ItemCtx } from '../../types/form'
+import { hsTheme, hsDarkTheme } from '../../theme.js'
+import { useThemeStore } from '../../store/theme.uts'
+import type { FormContext, FormItemContext, FormRule, ItemCtx } from '../../types/form.uts'
+
+const themeStore = useThemeStore()
+
+// 参考 hs-button：根节点只定义表单项自身需要的组件级变量（label/错误文案色），值从色板按亮/暗取字面量
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	return {
+		'--hs-form-item-label-color': palette['--hs-text-main'],
+		'--hs-form-item-error-color': palette['--hs-error']
+	}
+})
 
 type Props = {
   label?: string
@@ -23,61 +36,35 @@ const props = defineProps<Props>()
 const injectedForm = inject<FormContext | null>('hsForm', null)
 const errMsg = ref('')
 
-const getFormObject = (): FormContext | null => {
-  return injectedForm
-}
-
-const getFormValue = (prop: string): string => {
-  const formObject = getFormObject()
-  if (formObject == null) {
-    return ''
-  }
-  return formObject.getValue(prop)
-}
-
-const getFormRules = (): FormRules => {
-  const formObject = getFormObject()
-  if (formObject == null) {
-    return {} as FormRules
-  }
-  return formObject.rules
-}
-
-const getRegisterItem = (): ((ctx : ItemCtx) => void) | null => {
-  const formObject = getFormObject()
-  if (formObject == null) {
-    return null
-  }
-  return formObject.registerItem
-}
-
-const getUnRegisterItem = (): ((prop : string) => void) | null => {
-  const formObject = getFormObject()
-  if (formObject == null) {
-    return null
-  }
-  return formObject.unRegisterItem
-}
-
 const getPropKey = (): string => {
   return props.prop ?? ''
 }
 
-const getRuleList = (): FormRule[] => {
-  const propKey = getPropKey()
-  if (propKey.length == 0) {
-    return []
+const getFormValue = (prop: string): any => {
+  const form = injectedForm
+  if (form == null) {
+    return null
   }
-  const rules = getFormRules()[propKey]
-  return rules != null ? rules as FormRule[] : []
+  return form.getValue(prop)
 }
 
+const getRuleList = (): FormRule[] => {
+  const propKey = getPropKey()
+  const form = injectedForm
+  if (propKey.length == 0 || form == null) {
+    return []
+  }
+  const ruleList = form.getRules()[propKey]
+  return ruleList != null ? ruleList : []
+}
+
+// 严格比较：数字 0、布尔 false 都不是空值，避免 required 误判
 const isEmptyValue = (value: any): boolean => {
-  return value == '' || value == null
+  return value === '' || value == null
 }
 
 // 单项校验逻辑
-const validate = () => {
+const validate = (): boolean => {
   errMsg.value = ''
   const propKey = getPropKey()
   if (propKey.length == 0) {
@@ -98,9 +85,10 @@ const validate = () => {
         return false
       }
     }
-    // 正则
+    // 正则：先把值转成字符串，null/undefined 当空串处理
     if (rule.pattern != null) {
-      if (!rule.pattern.test(val)) {
+      const text = val == null ? '' : `${val}`
+      if (!rule.pattern.test(text)) {
         errMsg.value = rule.message
         return false
       }
@@ -123,20 +111,22 @@ const clearError = () => {
 
 // 注册进父表单
 const propKey = getPropKey()
-const registerItem = getRegisterItem()
-if (registerItem != null && propKey.length > 0) {
-  registerItem({
+const form = injectedForm
+if (form != null && propKey.length > 0) {
+  const ctx: ItemCtx = {
     prop: propKey,
     validate,
     clearError
-  })
+  }
+  form.registerItem(ctx)
 }
 
 // 卸载注销
+// ⚠️ 以后若表单被放进 list-view，回收走 onRecycle/onReuse，不会重跑 setup、也不一定触发 onUnmounted，需要额外处理
 onUnmounted(() => {
-  const unRegisterItem = getUnRegisterItem()
-  if (unRegisterItem != null) {
-    unRegisterItem(getPropKey())
+  const host = injectedForm
+  if (host != null) {
+    host.unRegisterItem(getPropKey())
   }
 })
 
@@ -154,11 +144,13 @@ provide('hsFormItem', formItemContext)
 	flex-direction: row;
 }
 .hs-form-item__label {
+	/* 定宽 + 不收缩：长 label 不再挤压输入框；行方向下 margin-bottom 无意义，已去掉 */
+	min-width: 160rpx;
+	flex-shrink: 0;
 	font-size: 30rpx;
-	color: #222;
-	margin-bottom: 12rpx;
+	color: var(--hs-form-item-label-color);
+	line-height: 88rpx;
 	margin-right: 24rpx;
-	margin-top: 10rpx;
 }
 .hs-form-item__slot {
 	display: flex;
@@ -174,11 +166,11 @@ provide('hsFormItem', formItemContext)
 	padding-bottom: 36rpx;
 }
 .hs-form-item__error {
-	color: #f53f3f;
+	color: var(--hs-form-item-error-color);
 	font-size: 24rpx;
 	line-height: 36rpx;
 	position: absolute;
 	bottom: 0;
-	left: 0;
+	left: 20rpx;
 }
 </style>

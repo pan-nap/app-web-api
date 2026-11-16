@@ -7,7 +7,7 @@
 					<text class="text-28 text-gray-500 mb-10">身份证号</text>
 					<hs-input
 						class="border border-gray-200 rounded-lg px-20 py-15 text-32"
-						v-model="studentStore.state.idCard"
+						v-model="studentStore.info.idCard"
 						placeholder="请输入身份证号"
 						:maxlength="18"
 						type="idcard"
@@ -18,7 +18,7 @@
 			</view>
 		</hs-card>
 
-		<hs-card class="flex flex-col" v-for="(item, key) in studentStore.state.list" :key="key">
+		<hs-card class="flex flex-col" v-for="(item, key) in studentStore.info.list" :key="key">
 			<view class="flex flex-row mb-20">
 				<text class="text-gray-500 basis-[150rpx]">姓名</text>
 				<text class="text-gray-800">{{ item?.name }}</text>
@@ -60,6 +60,6 @@ const handleLogout = async () => {
 };
 
 const handleSearch = async () => {
-	await studentStore.queryByIdCard(studentStore.state.idCard);
+	await studentStore.queryByIdCard(studentStore.info.idCard);
 };
 </script>

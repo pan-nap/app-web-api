@@ -1,6 +1,6 @@
 <template>
 	<view>
-		<view @tap="onTriggerTap">
+		<view @tap="open">
 			<slot></slot>
 		</view>
 		<page-container
@@ -8,20 +8,26 @@
 			:position="currentPosition"
 			:round="props.round"
 			:overlay="props.overlay"
-			:overlay-style="overlayStyle"
+			:overlay-style="mergedOverlayStyle"
 			:custom-style="customStyle"
 			:duration="props.duration"
 			:z-index="props.zIndex"
 			:close-on-slide-down="props.closeOnSlideDown"
 			@clickoverlay="onClickOverlay"
-			@afterleave="onAfterLeave"
 		>
-			<slot name="content"></slot>
+			<!-- 弹层内容挂全量全局令牌：page-container 弹出层脱离根子树（变量继承断），插槽内容又是页面级原子类（消费 --hs-* 全局令牌），故必须挂全量 themeStyle 而非组件级变量 -->
+			<view :style="themeStore.themeStyle">
+				<slot name="content"></slot>
+			</view>
 		</page-container>
 	</view>
 </template>
 
 <script setup>
+import { useThemeStore } from '../../store/theme.uts'
+
+const themeStore = useThemeStore()
+
 type Props = {
 	// v-model 双向绑定显隐
 	modelValue ?: boolean
@@ -63,6 +69,20 @@ const emit = defineEmits<{
 }>()
 const currentPosition = ref<string>(props.position)
 
+/**
+ * closeOnClickOverlay 必须转成 overlay-style 的 pointer-events，不能只靠 @clickoverlay 里判开关：
+ * page-container 没有 close-on-click-overlay 属性（官方属性表只有 show/duration/z-index/overlay/round/
+ * position/close-on-slide-down/overlay-style/custom-style），“点遮罩就关”是它的内置行为，
+ * 官方唯一开关见 component/page-container.md Tips：“overlay-style 设置 pointer-events: none 可以实现点击遮罩层不关闭弹窗”。
+ * 代价：遮罩不吃事件后，点它会**穿透到下层页面**（官方 demo 就叫“蒙层穿透”）。
+ */
+const mergedOverlayStyle = computed<string>(() : string => {
+	if (props.closeOnClickOverlay) {
+		return props.overlayStyle
+	}
+	return props.overlayStyle.length > 0 ? `${props.overlayStyle};pointer-events: none` : 'pointer-events: none'
+})
+
 
 type DialogConfig = {
 	position ?: string
@@ -73,7 +93,7 @@ type DialogConfig = {
  * 支持通过 config 覆盖位置等配置，如 open({ position: 'center' })
  */
 const open = (config ?: DialogConfig) => {
-	if (config?.position != null) {
+	if (config?.position) {
 		currentPosition.value = config.position!
 	}
 	emit('update:modelValue', true)
@@ -86,27 +106,8 @@ const close = () => {
 	emit('update:modelValue', false)
 }
 
-/**
- * show() 方法别名（兼容 el-popover 风格）
- */
-const show = (config ?: DialogConfig) => open(config)
-
-/**
- * hide() 方法别名（兼容 el-popover 风格）
- */
-const hide = () => close()
-
-/**
- * 触发模式：点击默认插槽（触发元素）打开弹窗
- */
-const onTriggerTap = () => {
-	open()
-}
-
-const onAfterLeave = () => {
-	emit('update:modelValue', false)
-}
-
+// closeOnClickOverlay=true 时遮罩正常接收点击，由这里主动关闭；
+// 为 false 时遮罩已 pointer-events: none，本回调根本不会触发。
 const onClickOverlay = (_e: UniPointerEvent) => {
 	if (props.closeOnClickOverlay) {
 		close()
@@ -114,5 +115,5 @@ const onClickOverlay = (_e: UniPointerEvent) => {
 }
 
 // 暴露命令式实例方法，页面可通过 ref 拿到后直接调用
-defineExpose({ open, close, show, hide })
+defineExpose({ open, close })
 </script>

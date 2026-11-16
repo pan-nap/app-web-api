@@ -1,20 +1,21 @@
 <template>
 	<hs-screen hide-back title="首页">
-		<hs-card @tap="jumpTo('/pages/student/index')"><text>跳转学生页面</text></hs-card>
-		<hs-card @tap="jumpTo('/pages/mqtt/index')"><text>跳转mqtt页面</text></hs-card>
-		<hs-card @tap="jumpTo('/pages/stomp/index')"><text>跳转stomp页面</text></hs-card>
-		<hs-card @tap="jumpTo('/pages/refresher/index')"><text>跳转下拉刷新/上拉加载Demo</text></hs-card>
-		<hs-card @tap="jumpTo('/pages/bluetooth/index')"><text>跳转蓝牙页面</text></hs-card>
-		<hs-card @tap="jumpTo('/page_room/room/index')"><text>跳转视频通话页面</text></hs-card>
-		<hs-card @tap="jumpTo('/page_im/login/index')"><text>跳转即时通讯页面</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/pages/demo/index')"><text>demo展示</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/pages/student/index')"><text>跳转学生页面</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/pages/mqtt/index')"><text>跳转mqtt页面</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/pages/stomp/index')"><text>跳转stomp页面</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/pages/refresher/index')"><text>跳转下拉刷新/上拉加载Demo</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/pages/bluetooth/index')"><text>跳转蓝牙页面</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/page_room/room/index')"><text>跳转视频通话页面</text></hs-card>
+		<hs-card class="mt-12 mx-30" @tap="jumpTo('/page_im/login/index')"><text>跳转即时通讯页面</text></hs-card>
 		<!-- 独立弹窗 -->
-		<hs-card class="mt-12 flex flex-col" @tap="openDialogPageDemo">
+		<hs-card class="mt-12 mx-30 flex flex-col" @tap="openDialogPageDemo">
 			<text class="fw-[700] text-[#12171C]">openDialogPage 弹窗页面</text>
 			<text class="mt-4 text-24 text-[#7C90AB]">弹窗内容为独立页面，可传参与事件通信，自定义能力最强</text>
 		</hs-card>
 		<!-- hs-dialog 实例：触发插槽方式（el-popover 风格） -->
 		<hs-dialog v-model="visible" position="bottom" :close-on-click-overlay="false">
-			<hs-card class="mt-12 flex flex-col">
+			<hs-card class="mt-12 mx-30 flex flex-col">
 				<text class="fw-[700] text-[#12171C]">点击我打开弹窗（popover 风格）</text>
 				<text class="mt-4 text-24 text-[#7C90AB]">默认插槽 = 触发元素，#content 插槽 = 弹窗内容</text>
 			</hs-card>

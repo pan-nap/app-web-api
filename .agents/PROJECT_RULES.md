@@ -4,14 +4,15 @@
 
 本项目使用 `.agents/skills/` 目录下的 skill 文件定义开发规范。AI 在执行以下任务时，**必须**先读取相应的 skill 规范：
 
-| 任务类型     | Skill 文件                       | 触发条件                          |
-| ------------ | -------------------------------- | --------------------------------- |
-| API 接口开发 | `api-design/SKILL.md`            | 创建或修改接口路由、控制器        |
-| 弹窗组件开发 | `popup-component/SKILL.md`       | 创建或修改弹窗组件                |
-| Store 开发   | `store-data-decoupling/SKILL.md` | 创建或修改 Pinia Store            |
-| 表格页面开发 | `vxe-table-usage/SKILL.md`       | 创建或修改表格/列表页面           |
-| UI 组件使用  | `hs-admin-ui/SKILL.md`           | 使用 Element Plus、VXE-Table 组件 |
-| 移动端开发   | `uniapp-x/SKILL.md`              | 开发 uni-app x 移动端应用         |
+| 任务类型             | Skill 文件                                | 触发条件                                                                    |
+| -------------------- | ----------------------------------------- | --------------------------------------------------------------------------- |
+| API 接口开发         | `api-design/SKILL.md`                     | 创建或修改接口路由、控制器                                                  |
+| 弹窗组件开发         | `popup-component/SKILL.md`                | 创建或修改弹窗组件                                                          |
+| Store 开发           | `store-data-decoupling/SKILL.md`          | 创建或修改 Pinia Store                                                      |
+| Store 开发（移动端） | `uniapp-x/references/state-management.md` | 创建或修改 `packages/app/store/*.uts`（pinia setup store、状态命名 `info`） |
+| 表格页面开发         | `vxe-table-usage/SKILL.md`                | 创建或修改表格/列表页面                                                     |
+| UI 组件使用          | `hs-admin-ui/SKILL.md`                    | 使用 Element Plus、VXE-Table 组件                                           |
+| 移动端开发           | `uniapp-x/SKILL.md`                       | 开发 uni-app x 移动端应用                                                   |
 
 ## 新增模块流程
 
@@ -26,6 +27,8 @@
 
 1. **`uniapp-x/SKILL.md`**：包含页面生命周期、组件使用、状态管理、请求拦截等移动端开发规范（蒸汽模式）
 2. **`uts-plugin/SKILL.md`**：UTS插件开发规范
+
+> **移动端状态管理**：`packages/app/store/*.uts` 一律用 pinia setup store（`defineStore` + `reactive`/`ref`），状态对象统一命名 `info`；旧的 `class` + 模块级 `reactive` 单例写法已废弃，详见 `uniapp-x/references/state-management.md`。
 
 > **注意**：页面（`.uvue`）蒸汽模式下按普通 js/ts 写，不要求强类型；只有写进 `uni_modules/*/utssdk/` 插件（编译为 Kotlin/Swift/ArkTS）的代码才必须遵循 UTS 强类型约束，详见两个 skill 的范围约定。
 
