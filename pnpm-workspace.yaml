@@ -1,3 +1,9 @@
 # pnpm-workspace.yaml
 packages:
   - "packages/*" # 包含 packages/ 目录下的所有子项目
+allowBuilds:
+  '@parcel/watcher': true
+  core-js: true
+  core-js-pure: true
+  esbuild: true
+  vue-demi: true
