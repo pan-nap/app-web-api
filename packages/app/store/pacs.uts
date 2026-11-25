@@ -1,0 +1,314 @@
+import { defineStore } from "pinia";
+import request, { downloadFile } from "@/utils/request.uts";
+import { showToast } from "@/utils/tool.uts";
+
+export type PacsInstance = {
+	sopInstanceUid: string;
+	instanceNumber: number;
+};
+
+export type PacsSeries = {
+	seriesInstanceUid: string;
+	modality: string;
+	seriesNumber: string;
+	numberOfInstances: number;
+	instances: PacsInstance[];
+};
+
+export type PacsStudy = {
+	studyInstanceUid: string;
+	patientName: string;
+	patientId: string;
+	patientSex: string;
+	studyDate: string;
+	studyTime: string;
+	accessionNumber: string;
+	studyId: string;
+	modalities: string[];
+	numberOfSeries: number;
+	numberOfInstances: number;
+	series: PacsSeries[];
+};
+
+export type PacsInfo = {
+	studies: PacsStudy[];
+	studiesLoading: boolean;
+	study: PacsStudy | null;
+	studyLoading: boolean;
+	currentSeriesIndex: number;
+	currentInstanceIndex: number;
+	previewPath: string;
+	previewLoading: boolean;
+	previewError: string;
+};
+
+function toText(value: any): string {
+	return value == null ? "" : String(value);
+}
+
+function toNumber(value: any): number {
+	const result = Number(value);
+	return Number.isFinite(result) ? result : 0;
+}
+
+function toModalities(value: any): string[] {
+	if (Array.isArray(value)) {
+		return value.map((item): string => toText(item)).filter((item): boolean => item.length > 0);
+	}
+	const text = toText(value);
+	return text.length > 0 ? text.split(",").filter((item): boolean => item.length > 0) : [];
+}
+
+function toInstance(data: Record<string, any>): PacsInstance {
+	return {
+		sopInstanceUid: toText(data.sopInstanceUid),
+		instanceNumber: toNumber(data.instanceNumber)
+	};
+}
+
+function toSeries(data: Record<string, any>): PacsSeries {
+	const rawInstances = Array.isArray(data.instances) ? data.instances as Record<string, any>[] : [];
+	const instances = rawInstances
+		.map((item): PacsInstance => toInstance(item))
+		.filter((item): boolean => item.sopInstanceUid.length > 0)
+		.sort((a: PacsInstance, b: PacsInstance): number => {
+			const numberDiff = a.instanceNumber - b.instanceNumber;
+			return numberDiff != 0 ? numberDiff : a.sopInstanceUid.localeCompare(b.sopInstanceUid);
+		});
+	return {
+		seriesInstanceUid: toText(data.seriesInstanceUid),
+		modality: toText(data.modality),
+		seriesNumber: toText(data.seriesNumber),
+		numberOfInstances: Math.max(toNumber(data.numberOfInstances), instances.length),
+		instances
+	};
+}
+
+function toStudy(data: Record<string, any>): PacsStudy {
+	const rawSeries = Array.isArray(data.series) ? data.series as Record<string, any>[] : [];
+	const series = rawSeries
+		.map((item): PacsSeries => toSeries(item))
+		.filter((item): boolean => item.seriesInstanceUid.length > 0)
+		.sort((a: PacsSeries, b: PacsSeries): number => {
+			const numberDiff = toNumber(a.seriesNumber) - toNumber(b.seriesNumber);
+			return numberDiff != 0 ? numberDiff : a.seriesInstanceUid.localeCompare(b.seriesInstanceUid);
+		});
+	const instanceCount = series.reduce((total: number, item: PacsSeries): number => {
+		return total + item.instances.length;
+	}, 0);
+	return {
+		studyInstanceUid: toText(data.studyInstanceUid),
+		patientName: toText(data.patientName),
+		patientId: toText(data.patientId),
+		patientSex: toText(data.patientSex),
+		studyDate: toText(data.studyDate),
+		studyTime: toText(data.studyTime),
+		accessionNumber: toText(data.accessionNumber),
+		studyId: toText(data.studyId),
+		modalities: toModalities(data.modalities),
+		numberOfSeries: Math.max(toNumber(data.numberOfSeries), series.length),
+		numberOfInstances: Math.max(toNumber(data.numberOfInstances), instanceCount),
+		series
+	};
+}
+
+function errorText(err: any, fallback: string): string {
+	if (typeof err == "string" && err.length > 0) return err;
+	if (err instanceof Error && err.message.length > 0) return err.message;
+	return fallback;
+}
+
+export const usePacsStore = defineStore("pacs", () => {
+	const info = reactive<PacsInfo>({
+		studies: [],
+		studiesLoading: false,
+		study: null,
+		studyLoading: false,
+		currentSeriesIndex: 0,
+		currentInstanceIndex: 0,
+		previewPath: "",
+		previewLoading: false,
+		previewError: ""
+	});
+
+	// 请求序号避免快速切换检查/切片时，旧响应覆盖当前画面。
+	let studiesRequestId = 0;
+	let studyRequestId = 0;
+	let previewRequestId = 0;
+
+	const currentSeries = computed<PacsSeries | null>(() => {
+		return info.study?.series[info.currentSeriesIndex] ?? null;
+	});
+	const currentInstance = computed<PacsInstance | null>(() => {
+		return currentSeries.value?.instances[info.currentInstanceIndex] ?? null;
+	});
+	const sliceIndex = computed<number>(() => {
+		return currentInstance.value == null ? 0 : info.currentInstanceIndex + 1;
+	});
+	const sliceCount = computed<number>(() => {
+		return currentSeries.value?.instances.length ?? 0;
+	});
+
+	function resetDetail(): void {
+		studyRequestId++;
+		previewRequestId++;
+		info.study = null;
+		info.studyLoading = false;
+		info.currentSeriesIndex = 0;
+		info.currentInstanceIndex = 0;
+		info.previewPath = "";
+		info.previewLoading = false;
+		info.previewError = "";
+	}
+
+	function selectLargestSeries(): void {
+		const series = info.study?.series ?? [];
+		let selectedIndex = 0;
+		for (let index = 1; index < series.length; index++) {
+			if (series[index].instances.length > series[selectedIndex].instances.length) {
+				selectedIndex = index;
+			}
+		}
+		info.currentSeriesIndex = selectedIndex;
+		info.currentInstanceIndex = 0;
+	}
+
+	async function downloadPreview(studyUid: string, sopUid: string): Promise<string> {
+		if (studyUid.length == 0 || sopUid.length == 0) {
+			showToast("影像参数不完整");
+			return "";
+		}
+		const requestId = ++previewRequestId;
+		info.previewPath = "";
+		info.previewError = "";
+		info.previewLoading = true;
+		try {
+			const filename = `pacs-${studyUid}-${sopUid}.png`;
+			const path = await downloadFile(
+				`/pacs/studies/${encodeURIComponent(studyUid)}/instances/${encodeURIComponent(sopUid)}/preview`,
+				filename
+			);
+			if (requestId != previewRequestId) return "";
+			if (path.length == 0) throw new Error("未获取到影像预览");
+			info.previewPath = path;
+			return path;
+		} catch (err) {
+			if (requestId == previewRequestId) {
+				info.previewError = errorText(err, "影像预览加载失败");
+				showToast(info.previewError);
+			}
+			return "";
+		} finally {
+			if (requestId == previewRequestId) info.previewLoading = false;
+		}
+	}
+
+	async function getStudies(): Promise<PacsStudy[]> {
+		const requestId = ++studiesRequestId;
+		info.studiesLoading = true;
+		try {
+			const res = await request<any>("/pacs/studies", {}, "GET");
+			const rows = Array.isArray(res) ? res as Record<string, any>[] : [];
+			const studies = rows
+				.map((item): PacsStudy => toStudy(item))
+				.filter((item): boolean => item.studyInstanceUid.length > 0);
+			if (requestId != studiesRequestId) return [];
+			info.studies = studies;
+			return studies;
+		} catch (err) {
+			if (requestId == studiesRequestId) {
+				info.studies = [];
+				showToast(errorText(err, "检查列表加载失败"));
+			}
+			return [];
+		} finally {
+			if (requestId == studiesRequestId) info.studiesLoading = false;
+		}
+	}
+
+	async function getStudy(studyUid: string): Promise<PacsStudy | null> {
+		if (studyUid.length == 0) {
+			showToast("缺少检查 UID");
+			return null;
+		}
+		resetDetail();
+		const requestId = studyRequestId;
+		info.studyLoading = true;
+		try {
+			const res = await request<any>(`/pacs/studies/${encodeURIComponent(studyUid)}`, {}, "GET");
+			if (requestId != studyRequestId) return null;
+			const study = toStudy((res ?? {}) as Record<string, any>);
+			if (study.studyInstanceUid.length == 0) throw new Error("检查不存在");
+			info.study = study;
+			selectLargestSeries();
+			return study;
+		} catch (err) {
+			if (requestId == studyRequestId) {
+				info.study = null;
+				showToast(errorText(err, "检查详情加载失败"));
+			}
+			return null;
+		} finally {
+			if (requestId == studyRequestId) info.studyLoading = false;
+		}
+	}
+
+	async function loadCurrentPreview(): Promise<string> {
+		const study = info.study;
+		const instance = currentInstance.value;
+		if (study == null || instance == null) return "";
+		return await downloadPreview(study.studyInstanceUid, instance.sopInstanceUid);
+	}
+
+	async function openStudy(studyUid: string): Promise<void> {
+		resetDetail();
+		const study = await getStudy(studyUid);
+		if (study != null) await loadCurrentPreview();
+	}
+
+	async function selectSeries(index: number): Promise<string> {
+		if (info.study == null || index < 0 || index >= info.study.series.length || info.previewLoading) return "";
+		info.currentSeriesIndex = index;
+		info.currentInstanceIndex = 0;
+		return await loadCurrentPreview();
+	}
+
+	async function selectInstance(index: number): Promise<string> {
+		const series = currentSeries.value;
+		if (series == null || index < 0 || index >= series.instances.length || info.previewLoading) return "";
+		info.currentInstanceIndex = index;
+		return await loadCurrentPreview();
+	}
+
+	async function previousInstance(): Promise<void> {
+		if (info.previewLoading || info.currentInstanceIndex <= 0) return;
+		await selectInstance(info.currentInstanceIndex - 1);
+	}
+
+	async function nextInstance(): Promise<void> {
+		if (info.previewLoading || info.currentInstanceIndex >= sliceCount.value - 1) return;
+		await selectInstance(info.currentInstanceIndex + 1);
+	}
+
+	function clearStudy(): void {
+		resetDetail();
+	}
+
+	return {
+		info,
+		currentSeries,
+		currentInstance,
+		sliceIndex,
+		sliceCount,
+		getStudies,
+		getStudy,
+		openStudy,
+		retryPreview: loadCurrentPreview,
+		downloadPreview,
+		selectSeries,
+		selectInstance,
+		previousInstance,
+		nextInstance,
+		clearStudy
+	};
+});

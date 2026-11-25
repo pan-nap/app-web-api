@@ -1,0 +1,66 @@
+<template>
+	<hs-screen title="PACS 检查">
+		<hs-card class="pacs-list__summary mx-30">
+			<text class="text-32 fw-700 text-main">检查列表</text>
+			<text class="mt-8 text-24 text-sub">点击检查进入影像阅片</text>
+		</hs-card>
+
+		<view v-if="pacsStore.info.studiesLoading" class="pacs-list__state mx-30 mt-24 h-[400rpx] flex flex-row items-center justify-center">
+			<text class="text-28 text-sub">正在加载检查列表…</text>
+		</view>
+
+		<view v-else-if="pacsStore.info.studies.length == 0" class="pacs-list__state mx-30 mt-24 h-[400rpx] flex flex-col items-center justify-center">
+			<text class="text-28 text-sub">暂无检查记录</text>
+			<hs-button class="pacs-list__retry mt-24" @tap="handleRefresh">
+				<text>重新加载</text>
+			</hs-button>
+		</view>
+
+		<view v-else class="pacs-list__items mx-30 mt-24 flex flex-col">
+			<hs-card
+				v-for="study in pacsStore.info.studies"
+				:key="study.studyInstanceUid"
+				class="pacs-list__card mt-16"
+				hover-class="bg-gray-50"
+				@tap="openViewer(study.studyInstanceUid)"
+			>
+				<view class="pacs-list__heading flex flex-row items-center justify-between">
+					<text class="pacs-list__patient text-32 fw-700 text-main">{{ study.patientName || "未知患者" }}</text>
+					<text class="pacs-list__modality px-16 py-6 rd-full bg-[#eaf2ff] text-24 text-primary">{{ study.modalities.join(" / ") || "未知模态" }}</text>
+				</view>
+				<view class="pacs-list__row mt-16 flex flex-row">
+					<text class="pacs-list__label shrink-0 basis-[120rpx] text-24 text-sub">检查号</text>
+					<text class="pacs-list__value flex-1 text-26 text-main">{{ study.accessionNumber || study.studyId || study.studyInstanceUid }}</text>
+				</view>
+				<view class="pacs-list__row mt-12 flex flex-row">
+					<text class="pacs-list__label shrink-0 basis-[120rpx] text-24 text-sub">检查日期</text>
+					<text class="pacs-list__value flex-1 text-26 text-main">{{ study.studyDate || "未知" }}</text>
+				</view>
+				<view class="pacs-list__footer mt-16 flex flex-row items-center justify-between">
+					<text class="pacs-list__series text-24 text-sub">{{ study.numberOfSeries }} 个序列</text>
+					<text class="pacs-list__count text-24 fw-700 text-primary">{{ study.numberOfInstances }} 个实例</text>
+				</view>
+			</hs-card>
+		</view>
+	</hs-screen>
+</template>
+
+<script setup>
+import { usePacsStore } from "@/store/pacs.uts";
+
+const pacsStore = usePacsStore();
+
+function openViewer(studyUid: string): void {
+	uni.navigateTo({
+		url: `/pages/pacs/viewer?studyUid=${encodeURIComponent(studyUid)}`
+	});
+}
+
+async function handleRefresh(): Promise<void> {
+	await pacsStore.getStudies();
+}
+
+onLoad(() => {
+	pacsStore.getStudies();
+});
+</script>

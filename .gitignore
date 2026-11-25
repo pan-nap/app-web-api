@@ -9,8 +9,12 @@ stats.html
 
 
 # local env files
-.env.local
-.env.*.local
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
 
 # Log files
 npm-debug.log*
@@ -33,6 +37,7 @@ packages/backend/uploads/
 packages/backend/orthanc/bin/
 packages/backend/orthanc/storage/
 packages/backend/orthanc/db/
+packages/backend/orthanc/worklists/
 packages/backend/orthanc/orthanc.log
 packages/backend/orthanc/*.exe
 

@@ -169,7 +169,7 @@ const handleBatchDelete = () => {
     beforeClose: (action: string, instance: any, done: Function) => {
       if (action !== "confirm") return done();
       instance.confirmButtonLoading = true;
-      const ids = checkboxData.value.map((o: Order) => o.id);
+      const ids = checkboxData.value.map((o: Order) => o.id!);
       orderStore
         .batchDelete(ids)
         .then(() => {

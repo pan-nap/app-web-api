@@ -25,11 +25,32 @@ function resolveInside(relPath) {
   return abs;
 }
 
-export async function writeInstance(relPath, buffer) {
+export async function writeInstance(relPath, buffer, { flag = 'w', onOpen } = {}) {
   const abs = resolveInside(relPath);
   await fs.mkdir(path.dirname(abs), { recursive: true });
-  await fs.writeFile(abs, buffer);
+  const handle = await fs.open(abs, flag);
+  let writeError;
+  try {
+    // wx 打开成功即代表本次调用已创建文件，调用方可据此处理后续失败。
+    onOpen?.();
+    await handle.writeFile(buffer);
+  } catch (error) {
+    writeError = error;
+  }
+
+  let closeError;
+  try {
+    await handle.close();
+  } catch (error) {
+    closeError = error;
+  }
+  if (writeError) throw writeError;
+  if (closeError) throw closeError;
   return relPath;
+}
+
+export async function removeInstance(relPath) {
+  await fs.rm(resolveInside(relPath), { force: true });
 }
 
 export async function readInstance(relPath) {

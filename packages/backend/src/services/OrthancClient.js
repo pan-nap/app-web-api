@@ -1,4 +1,11 @@
+import { readFileSync } from 'node:fs';
+import { Agent as UndiciAgent, fetch as undiciFetch } from 'undici';
 import { orthancConfig } from '#config/orthanc';
+
+const ca = process.env.ORTHANC_CA_CERT
+  ? readFileSync(process.env.ORTHANC_CA_CERT)
+  : undefined;
+const dispatcher = ca ? new UndiciAgent({ connect: { ca } }) : undefined;
 
 // Orthanc REST / DICOMweb 客户端封装（P2）。
 // Orthanc 的 REST 资源路径既接受内部 ID，也接受 DICOM UID（Study/Series/SOP Instance UID），
@@ -20,11 +27,12 @@ async function request(pathname, { method = 'GET', body, headers = {}, raw = fal
   const timer = setTimeout(() => controller.abort(), orthancConfig.timeoutMs);
   let res;
   try {
-    res = await fetch(`${orthancConfig.baseUrl}${pathname}`, {
+    res = await undiciFetch(`${orthancConfig.baseUrl}${pathname}`, {
       method,
       headers: { ...authHeaders(), ...headers },
       body,
       signal: controller.signal,
+      dispatcher,
     });
   } catch (e) {
     if (e.name === 'AbortError') {

@@ -1,0 +1,40 @@
+{
+  "Name": "HS_PACS_ORTHANC",
+  "StorageDirectory": "/var/lib/orthanc/storage",
+  "IndexDirectory": "/var/lib/orthanc/db",
+  "StorageCompression": false,
+  "MaximumStorageSize": 0,
+  "MaximumPatientCount": 0,
+  "OverwriteInstances": false,
+  "HttpServerEnabled": true,
+  "HttpPort": 8042,
+  "HttpDescribeErrors": false,
+  "RemoteAccessAllowed": true,
+  "AuthenticationEnabled": true,
+  "RegisteredUsers": {},
+  "SslEnabled": true,
+  "SslCertificateFile": "",
+  "SslCertificateKeyFile": "",
+  "DicomServerEnabled": true,
+  "DicomAet": "HS_PACS",
+  "DicomPort": 4242,
+  "DicomCheckCalledAet": false,
+  "DefaultEncoding": "Latin1",
+  "DicomModalities": {},
+  "Plugins": [
+    "/usr/share/orthanc/plugins-available/libOrthancDicomWeb.so",
+    "/usr/share/orthanc/plugins-available/libOrthancWorklists.so"
+  ],
+  "Worklists": {
+    "Enable": true,
+    "Database": "/var/lib/orthanc/worklists"
+  },
+  "DicomWeb": {
+    "Enable": true,
+    "Root": "/dicom-web/",
+    "EnableWado": true,
+    "WadoRoot": "/wado",
+    "Ssl": true
+  },
+  "ConcurrentJobs": 4
+}

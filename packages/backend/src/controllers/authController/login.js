@@ -24,6 +24,10 @@ export default function(ctx) {
       return error(ctx, '账号或密码错误');
     }
 
+    if (Number(user.status) !== 1) {
+      return error(ctx, '账号已禁用');
+    }
+
     const access_token = generateToken({ id: user.id, username: user.username });
 
     success(ctx, { access_token, username: user.username, role: user.role, name: user.name, id: user.id }, '登录成功');

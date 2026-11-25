@@ -21,6 +21,18 @@
 			}
 		},
 		{
+			"path": "pages/pacs/index",
+			"style": {
+				"navigationBarTitleText": "PACS 检查"
+			}
+		},
+		{
+			"path": "pages/pacs/viewer",
+			"style": {
+				"navigationBarTitleText": "影像阅片"
+			}
+		},
+		{
 			"path": "pages/student/index",
 			"style": {
 				"navigationBarTitleText": "学生页"

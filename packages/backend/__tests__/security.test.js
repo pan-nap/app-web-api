@@ -2,10 +2,11 @@ import { apiClient, loginAsAdmin } from './testUtils.js';
 import { ensurePacsTables, closePacsPool } from './helpers/pacsDb.js';
 import EmployeeModel from '#models/EmployeeModel';
 import { hashPassword } from '#utils/bcrypt';
+import { generateToken } from '#utils/jwt';
 import { getConnectionWithCharset } from '#config/database';
 
 // 隔离安全测试：自建临时低权限账号，定向清理本测试数据。
-// 绝不调用 cleanPacsData（会清空已灌影像），绝不 DROP 任何表。
+// 绝不调用全表清理或 DROP 任何表。
 const TEMP_USER = { username: '__pacs_viewer_test', name: '临时浏览测试', role: 'viewer' };
 const TEST_ANNOTATION_UID = '__test_security_annotation_uid';
 let tempUserId = null;
@@ -85,6 +86,33 @@ describe('P3 安全：认证 / RBAC / 审计', () => {
   it('viewer 不能查询审计（仅 admin）', async () => {
     const res = await apiClient.get('/audit').set('Authorization', `Bearer ${viewerToken}`);
     expect(res.body.code).toBe(0);
+  });
+
+  it('禁用账号的旧 token 和再次登录都被拒绝', async () => {
+    const username = `__pacs_disabled_${Date.now()}`;
+    const userId = await EmployeeModel.create({
+      username,
+      name: '临时禁用测试',
+      password: await hashPassword('123456'),
+      role: 'viewer',
+      status: 1,
+    });
+    try {
+      const token = generateToken({ id: userId, username });
+      await EmployeeModel.update(userId, { status: 0 });
+      const request = await apiClient.get('/pacs/studies').set('Authorization', `Bearer ${token}`);
+      expect(request.body.code).toBe(0);
+      expect(request.body.msg).toContain('禁用');
+
+      const login = await apiClient.post('/login').send({ username, password: '123456' });
+      expect(login.body.code).toBe(0);
+      expect(login.body.msg).toContain('禁用');
+    } finally {
+      await getConnectionWithCharset((connection) => connection.query(
+        'DELETE FROM pacs_audit_log WHERE username = ?', [username]
+      ));
+      await EmployeeModel.delete(userId);
+    }
   });
 
   it('admin 可查询审计，且记录了 study.list 与 login', async () => {

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
+    "ingestDicom": "node scripts/ingestDicom.js",
     "init-admin": "node scripts/initAdmin.js",
     "test": "node test-runner.js",
     "test:watch": "node test-runner.js --watch",
@@ -35,6 +36,8 @@
     "@koa/multer": "^4.0.0",
     "@koa/router": "^15.5.0",
     "bcryptjs": "^3.0.3",
+    "dcmjs": "^0.52.0",
+    "dcmjs-dimse": "^0.3.4",
     "dicom-parser": "^1.8.21",
     "dotenv": "^17.4.2",
     "jsonwebtoken": "^9.0.3",
@@ -43,7 +46,9 @@
     "koa-serve-list": "^1.0.1",
     "koa-static": "^5.0.0",
     "multer": "^2.1.1",
-    "mysql2": "^3.22.4"
+    "mysql2": "^3.22.4",
+    "simple-hl7": "^3.3.0",
+    "undici": "^7.16.0"
   },
   "devDependencies": {
     "jest": "^30.4.2",

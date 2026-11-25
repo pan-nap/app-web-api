@@ -1,3 +1,4 @@
+import dicomParser from 'dicom-parser';
 import OrthancClient from '#services/OrthancClient';
 import { orthancConfig } from '#config/orthanc';
 
@@ -7,6 +8,10 @@ import { orthancConfig } from '#config/orthanc';
 
 const str = (v) => (v == null ? null : String(v));
 const num = (v) => (v == null || v === '' ? null : Number(v));
+const duplicateInstanceError = (sopUid) => Object.assign(
+  new Error(`DICOM SOP Instance UID 已存在: ${sopUid}`),
+  { code: 'DUPLICATE_DICOM_INSTANCE', status: 409 }
+);
 
 // DICOM JSON 模型（DICOMweb QIDO 返回）取值助手
 const dv = (model, tag) => model[tag]?.Value?.[0];
@@ -97,10 +102,34 @@ function mapQidoStudy(model) {
 const OrthancPacs = {
   aeTitle: orthancConfig.dicomAet,
 
+  async hasInstance(sopInstanceUid) {
+    const found = await OrthancClient.lookup(sopInstanceUid);
+    return (found || []).some((item) => item.Type === 'Instance');
+  },
+
   // STOW-RS：上传到 Orthanc，返回与 mini 一致的元数据
-  async store(buffer) {
+  async store(buffer, options = {}) {
     const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-    const uploaded = await OrthancClient.uploadInstance(buf);
+    let sopInstanceUid;
+    if (options.overwrite === false) {
+      const dataset = dicomParser.parseDicom(new Uint8Array(buf));
+      sopInstanceUid = dataset.string('x00080018');
+      if (!sopInstanceUid) throw new Error('DICOM 缺少 SOP Instance UID');
+      if (await this.hasInstance(sopInstanceUid)) throw duplicateInstanceError(sopInstanceUid);
+    }
+
+    let uploaded;
+    try {
+      uploaded = await OrthancClient.uploadInstance(buf);
+    } catch (error) {
+      if (options.overwrite === false && error.status === 409) {
+        throw duplicateInstanceError(sopInstanceUid);
+      }
+      throw error;
+    }
+    if (options.overwrite === false && uploaded?.Status === 'AlreadyStored') {
+      throw duplicateInstanceError(sopInstanceUid);
+    }
     if (!uploaded?.ID) throw new Error('Orthanc 归档失败：未返回实例 ID');
     return instanceMeta(uploaded.ID);
   },
@@ -158,6 +187,8 @@ const OrthancPacs = {
   async getInstanceBuffer(studyUid, sopUid) {
     const instanceId = await resolveId(sopUid, 'Instance');
     if (!instanceId) return null;
+    const tags = await OrthancClient.getInstanceTags(instanceId);
+    if (str(tags.StudyInstanceUID) !== studyUid || str(tags.SOPInstanceUID) !== sopUid) return null;
     return OrthancClient.getInstanceFile(instanceId);
   },
 

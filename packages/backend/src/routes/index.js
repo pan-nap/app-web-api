@@ -8,8 +8,10 @@ import uploadRouter from './upload.js';
 import documentRouter from './documents.js';
 import pacsRouter from './pacs.js';
 import auditRouter from './audit.js';
+import healthRouter from './health.js';
 
 export function registerRoutes(app) {
+  app.use(healthRouter.routes()).use(healthRouter.allowedMethods());
   app.use(authRouter.routes()).use(authRouter.allowedMethods());
   app.use(apiDocRouter.routes()).use(apiDocRouter.allowedMethods());
   app.use(studentRouter.routes()).use(studentRouter.allowedMethods());

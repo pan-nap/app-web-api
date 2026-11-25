@@ -115,6 +115,13 @@ interface UploadResult {
   url?: string;
 }
 
+interface UploadApiFile {
+  filename: string;
+  url: string;
+  size: number;
+  type: string;
+}
+
 const selectedFiles = reactive<FileItem[]>([]);
 const uploadResults = reactive<UploadResult[]>([]);
 
@@ -244,7 +251,7 @@ const uploadFiles = async () => {
           url: data.data.url
         });
       } else {
-        data.data.files.forEach((file: UploadResult) => {
+        data.data.files.forEach((file: UploadApiFile) => {
           uploadResults.push({
             name: file.filename,
             success: true,

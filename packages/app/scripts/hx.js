@@ -106,9 +106,13 @@ async function main() {
 	const deadline = Date.now() + RETRY_DEADLINE_MS;
 	for (let attempt = 1; ; attempt += 1) {
 		const { status, output } = await runMain();
-		if (status === 0) process.exit(0);
-		if (!NOT_READY_RE.test(output) || Date.now() >= deadline) {
+		const notReady = NOT_READY_RE.test(output);
+		if (!notReady) {
 			process.exit(status);
+		}
+		if (Date.now() >= deadline) {
+			// CLI 有时会把未就绪错误以 0 退出，不能继续当成功
+			process.exit(status || 1);
 		}
 		console.error(`[hx] HBuilderX 尚未就绪（第 ${attempt} 次失败），${RETRY_INTERVAL_MS / 1000} 秒后重试`);
 		await sleepAsync(RETRY_INTERVAL_MS);

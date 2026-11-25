@@ -1,6 +1,7 @@
 import dicomParser from 'dicom-parser';
 import PacsModel from '#models/PacsModel';
-import { instanceRelPath, writeInstance, readInstance } from '#utils/pacsStorage';
+import { getConnectionWithCharset } from '#config/database';
+import { instanceRelPath, writeInstance, readInstance, removeInstance } from '#utils/pacsStorage';
 import { isOrthancBackend } from '#config/orthanc';
 import OrthancPacs from '#services/OrthancPacs';
 
@@ -46,7 +47,7 @@ export class PacsStore {
   }
 
   // STOW-RS：接收并归档一份 DICOM 实例（写磁盘 + 按四级层次 upsert 索引）
-  async store(buffer) {
+  async store(buffer, options = {}) {
     const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
     const meta = this.parse(buf);
     for (const uid of [meta.studyInstanceUid, meta.seriesInstanceUid, meta.sopInstanceUid]) {
@@ -55,11 +56,50 @@ export class PacsStore {
       }
     }
     const relPath = instanceRelPath(meta.studyInstanceUid, meta.seriesInstanceUid, meta.sopInstanceUid);
+    if (options.overwrite === false) return this.storeWithoutOverwrite(buf, meta, relPath);
+
     await writeInstance(relPath, buf);
     await PacsModel.upsertStudy(meta);
     await PacsModel.upsertSeries(meta);
     await PacsModel.upsertInstance(meta, relPath);
     return meta;
+  }
+
+  async storeWithoutOverwrite(buffer, meta, relPath) {
+    let fileCreated = false;
+    return getConnectionWithCharset(async (connection) => {
+      await connection.beginTransaction();
+      try {
+        await PacsModel.upsertStudy(meta, connection);
+        await PacsModel.upsertSeries(meta, connection);
+        await PacsModel.insertInstance(meta, relPath, connection);
+        await writeInstance(relPath, buffer, {
+          flag: 'wx',
+          onOpen: () => {
+            fileCreated = true;
+          },
+        });
+        await connection.commit();
+        return meta;
+      } catch (error) {
+        try {
+          await connection.rollback();
+        } catch {
+          // 回滚失败不能跳过文件清理，也不能替换原始错误。
+        }
+        if (fileCreated) await removeInstance(relPath).catch(() => {});
+        if (error.code === 'ER_DUP_ENTRY' || error.code === 'EEXIST') {
+          error.code = 'DUPLICATE_DICOM_INSTANCE';
+          error.status = 409;
+          error.message = `DICOM SOP Instance UID 已存在: ${meta.sopInstanceUid}`;
+        }
+        throw error;
+      }
+    });
+  }
+
+  async hasInstance(sopInstanceUid) {
+    return PacsModel.hasInstance(sopInstanceUid);
   }
 
   // QIDO-RS：按患者 / modality / 日期 查询检查列表
@@ -109,7 +149,8 @@ export default {
   get aeTitle() {
     return backend().aeTitle;
   },
-  store: (buffer) => backend().store(buffer),
+  store: (buffer, options) => backend().store(buffer, options),
+  hasInstance: (sopInstanceUid) => backend().hasInstance(sopInstanceUid),
   queryStudies: (filters) => backend().queryStudies(filters),
   getStudy: (studyUid) => backend().getStudy(studyUid),
   getInstanceBuffer: (studyUid, sopUid) => backend().getInstanceBuffer(studyUid, sopUid),

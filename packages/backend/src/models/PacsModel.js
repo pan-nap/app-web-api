@@ -11,10 +11,16 @@ const STUDY_FIELDS = `
   study_id AS studyId
 `;
 
+const instanceValues = (meta, filePath) => [
+  meta.sopInstanceUid, meta.seriesInstanceUid, meta.studyInstanceUid, meta.sopClassUid,
+  meta.instanceNumber, meta.rows, meta.cols, meta.bitsAllocated, meta.transferSyntaxUid,
+  meta.hasPixelData ? 1 : 0, meta.pixelDataLength, filePath, JSON.stringify(meta),
+];
+
 class PacsModel {
-  static async upsertStudy(meta) {
-    return getConnectionWithCharset(async (connection) => {
-      await connection.query(
+  static async upsertStudy(meta, connection) {
+    const run = async (conn) => {
+      await conn.query(
         `INSERT INTO pacs_studies
           (study_instance_uid, patient_name, patient_id, patient_sex, study_date, study_time, accession_number, study_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -28,12 +34,13 @@ class PacsModel {
           meta.studyDate, meta.studyTime, meta.accessionNumber, meta.studyId,
         ]
       );
-    });
+    };
+    return connection ? run(connection) : getConnectionWithCharset(run);
   }
 
-  static async upsertSeries(meta) {
-    return getConnectionWithCharset(async (connection) => {
-      await connection.query(
+  static async upsertSeries(meta, connection) {
+    const run = async (conn) => {
+      await conn.query(
         `INSERT INTO pacs_series (series_instance_uid, study_instance_uid, modality, series_number)
          VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
@@ -41,7 +48,8 @@ class PacsModel {
           series_number = VALUES(series_number)`,
         [meta.seriesInstanceUid, meta.studyInstanceUid, meta.modality, meta.seriesNumber]
       );
-    });
+    };
+    return connection ? run(connection) : getConnectionWithCharset(run);
   }
 
   static async upsertInstance(meta, filePath) {
@@ -57,12 +65,31 @@ class PacsModel {
           \`rows\` = VALUES(\`rows\`), cols = VALUES(cols), bits_allocated = VALUES(bits_allocated),
           transfer_syntax_uid = VALUES(transfer_syntax_uid), has_pixel_data = VALUES(has_pixel_data),
           pixel_data_length = VALUES(pixel_data_length), file_path = VALUES(file_path), metadata = VALUES(metadata)`,
-        [
-          meta.sopInstanceUid, meta.seriesInstanceUid, meta.studyInstanceUid, meta.sopClassUid,
-          meta.instanceNumber, meta.rows, meta.cols, meta.bitsAllocated, meta.transferSyntaxUid,
-          meta.hasPixelData ? 1 : 0, meta.pixelDataLength, filePath, JSON.stringify(meta),
-        ]
+        instanceValues(meta, filePath)
       );
+    });
+  }
+
+  static async insertInstance(meta, filePath, connection) {
+    const run = async (conn) => {
+      await conn.query(
+        `INSERT INTO pacs_instances
+          (sop_instance_uid, series_instance_uid, study_instance_uid, sop_class_uid, instance_number,
+           \`rows\`, cols, bits_allocated, transfer_syntax_uid, has_pixel_data, pixel_data_length, file_path, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        instanceValues(meta, filePath)
+      );
+    };
+    return connection ? run(connection) : getConnectionWithCharset(run);
+  }
+
+  static async hasInstance(sopInstanceUid) {
+    return getConnectionWithCharset(async (connection) => {
+      const [rows] = await connection.query(
+        'SELECT 1 FROM pacs_instances WHERE sop_instance_uid = ? LIMIT 1',
+        [sopInstanceUid]
+      );
+      return rows.length > 0;
     });
   }
 

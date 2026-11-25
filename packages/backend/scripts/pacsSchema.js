@@ -105,4 +105,114 @@ export const pacsTables = [
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `,
   },
+  {
+    name: 'pacs_reports',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pacs_reports (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        study_uid VARCHAR(64) NOT NULL UNIQUE,
+        template_id INT NULL,
+        content JSON NOT NULL,
+        status VARCHAR(16) NOT NULL DEFAULT 'draft',
+        author_id INT NOT NULL,
+        reviewer_id INT NULL,
+        version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        reviewed_at TIMESTAMP NULL DEFAULT NULL,
+        signed_at TIMESTAMP NULL DEFAULT NULL,
+        INDEX idx_report_status (status),
+        INDEX idx_report_author (author_id),
+        INDEX idx_report_reviewer (reviewer_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `,
+  },
+  {
+    name: 'pacs_worklist',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pacs_worklist (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        worklist_uid VARCHAR(64) NOT NULL UNIQUE,
+        accession_number VARCHAR(64) NULL,
+        study_instance_uid VARCHAR(64) NULL,
+        patient_id VARCHAR(64) NULL,
+        patient_name VARCHAR(255) NULL,
+        patient_sex VARCHAR(16) NULL,
+        patient_birth_date VARCHAR(8) NULL,
+        modality VARCHAR(16) NULL,
+        requested_procedure_id VARCHAR(64) NULL,
+        scheduled_station_aet VARCHAR(16) NULL,
+        scheduled_datetime DATETIME NULL,
+        referring_physician VARCHAR(255) NULL,
+        status VARCHAR(24) NOT NULL DEFAULT 'SCHEDULED',
+        mpps_status VARCHAR(24) NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_worklist_accession (accession_number),
+        INDEX idx_worklist_patient (patient_id),
+        INDEX idx_worklist_modality (modality),
+        INDEX idx_worklist_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `,
+  },
+  {
+    name: 'pacs_mpps',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pacs_mpps (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        sop_instance_uid VARCHAR(64) NOT NULL UNIQUE,
+        worklist_id BIGINT NULL,
+        study_instance_uid VARCHAR(64) NULL,
+        accession_number VARCHAR(64) NULL,
+        status VARCHAR(24) NOT NULL,
+        performed_series JSON NULL,
+        performed_instances JSON NULL,
+        started_at TIMESTAMP NULL DEFAULT NULL,
+        ended_at TIMESTAMP NULL DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        INDEX idx_mpps_study (study_instance_uid),
+        INDEX idx_mpps_accession (accession_number),
+        INDEX idx_mpps_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `,
+  },
+  {
+    name: 'pacs_hl7_messages',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pacs_hl7_messages (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        control_id VARCHAR(64) NOT NULL UNIQUE,
+        message_type VARCHAR(32) NOT NULL,
+        payload_hash VARCHAR(64) NOT NULL,
+        status VARCHAR(16) NOT NULL,
+        ack_code VARCHAR(2) NULL,
+        ack_message TEXT NULL,
+        received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_hl7_type (message_type),
+        INDEX idx_hl7_received (received_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `,
+  },
+  {
+    name: 'pacs_dicom_annotation_objects',
+    sql: `
+      CREATE TABLE IF NOT EXISTS pacs_dicom_annotation_objects (
+        id BIGINT PRIMARY KEY AUTO_INCREMENT,
+        object_uid VARCHAR(64) NOT NULL UNIQUE,
+        study_uid VARCHAR(64) NOT NULL,
+        annotation_uid VARCHAR(64) NULL,
+        sop_class_uid VARCHAR(64) NOT NULL,
+        format VARCHAR(8) NOT NULL,
+        version INT NOT NULL DEFAULT 1,
+        direction VARCHAR(8) NOT NULL,
+        storage_backend VARCHAR(16) NOT NULL,
+        file_path VARCHAR(255) NULL,
+        created_by INT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_dicom_annotation_study (study_uid),
+        INDEX idx_dicom_annotation_uid (annotation_uid)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `,
+  },
 ];

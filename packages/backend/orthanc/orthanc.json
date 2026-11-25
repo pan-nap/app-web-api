@@ -29,7 +29,8 @@
   // 提取版默认 Plugins 为空、不会自动扫描，需显式声明要加载的插件。
   // 本地测试仅启用 DICOMweb；生产可再追加 MySQL 索引/存储插件。
   "Plugins": [
-    "./Plugins/OrthancDicomWeb.dll"
+    "./Plugins/OrthancDicomWeb.dll",
+    "./Plugins/OrthancWorklists.dll"
   ],
 
   "DicomWeb": {

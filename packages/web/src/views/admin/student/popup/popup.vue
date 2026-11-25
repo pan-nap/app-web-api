@@ -94,7 +94,9 @@ const rules = {
 };
 
 const submit = async () => {
-  await formRef.value.validate();
+  const formInstance = formRef.value;
+  if (!formInstance) return;
+  await formInstance.validate();
   if (props.row?.id) {
     await studentStore.update(props.row.id, form);
   } else {

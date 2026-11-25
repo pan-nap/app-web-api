@@ -33,7 +33,7 @@ interface PluginOptions {
    * @param config 弹窗外壳配置（title/width/height/showFooter/success 等）
    * @returns 关闭弹窗的函数
    */
-  showPopup: (component: any, props: Record<string, any>, config: Record<string, any>) => () => Promise<any>;
+  showPopup: (component: any, props: Record<string, any>, config: Record<string, any>) => () => void;
 }
 let PluginItem: PluginOptions | undefined;
 let appContext: AppContext;

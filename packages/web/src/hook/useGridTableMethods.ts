@@ -45,7 +45,7 @@ export function useGridTableMethods(gridConfig: Reactive<VxeGridProps & { url: s
       checkboxData.value = [];
       return gridRef.value?.clearCheckboxRow();
     }
-    const data = cloneDeep<any>(gridConfig.data);
+    const data: any[] = cloneDeep(gridConfig.data ?? []);
     gridConfig.data = [];
     return nextTick().then(() => {
       const ids = (Array.isArray(row) ? row : [row]).map((i) => i._X_ROW_KEY);

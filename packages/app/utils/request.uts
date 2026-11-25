@@ -112,6 +112,29 @@ export default function request<T = any>(url: string, data: any, method: Request
 	});
 }
 
+export function downloadFile(url: string, filename: string): Promise<string> {
+	return new Promise<string>((resolve, reject) => {
+		uni.downloadFile({
+			url: getRequestUrl(url),
+			header: buildRequestHeader(),
+			success(res) {
+				if (res.statusCode >= 200 && res.statusCode < 300 && res.tempFilePath.length > 0) {
+					resolve(res.tempFilePath);
+					return;
+				}
+				const errorMessage = `${filename} 下载失败（${res.statusCode}）`;
+				showErrorToastOnce(errorMessage);
+				reject(errorMessage);
+			},
+			fail(err: RequestFail) {
+				const errorMessage = `${filename} 下载失败：${err.errMsg}`;
+				showErrorToastOnce(errorMessage);
+				reject(errorMessage);
+			}
+		});
+	});
+}
+
 export function uploadFile(filePath: string): Promise<any> {
 	return new Promise<any>((resolve, reject) => {
 		uni.uploadFile({

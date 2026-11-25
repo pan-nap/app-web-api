@@ -1,5 +1,26 @@
 import Router from '@koa/router';
 import { echo, stow, qido, studyDetail, wado, seed } from '#controllers/pacsController';
+import { preview } from '../controllers/pacsController/preview.js';
+import {
+  listWorklist,
+  createWorklist,
+  updateWorklist,
+  updateWorklistStatus,
+  getStudyWorkflow,
+} from '../controllers/pacsController/workflow.js';
+import {
+  exportDicomAnnotations,
+  importDicomAnnotations,
+  listDicomAnnotationObjects,
+} from '../controllers/pacsController/dicomAnnotations.js';
+import {
+  getReport,
+  createReport,
+  updateReport,
+  reviewReport,
+  signReport,
+  reopenReport,
+} from '../controllers/pacsController/reports.js';
 import {
   listAnnotations,
   saveAnnotations,
@@ -27,6 +48,103 @@ router.get(
 ); // 检查详情
 // WADO-RS 调阅原始字节：逐切片审计噪声大，访问审计以 study.view 为粒度覆盖
 router.get('/studies/:studyUid/instances/:sopUid', authMiddleware, wrap(wado));
+router.get('/studies/:studyUid/instances/:sopUid/preview', authMiddleware, wrap(preview));
+router.get(
+  '/studies/:studyUid/workflow',
+  authMiddleware,
+  wrap(getStudyWorkflow)
+);
+router.get('/worklists', authMiddleware, wrap(listWorklist));
+router.post(
+  '/worklists',
+  auditLog('worklist.create', 'worklist'),
+  authMiddleware,
+  requireRole('admin', 'technologist'),
+  wrap(createWorklist)
+);
+router.put(
+  '/worklists/:worklistUid',
+  auditLog('worklist.update', 'worklist', { idParam: 'worklistUid' }),
+  authMiddleware,
+  requireRole('admin', 'technologist'),
+  wrap(updateWorklist)
+);
+router.put(
+  '/worklists/:worklistUid/status',
+  auditLog('worklist.status', 'worklist', { idParam: 'worklistUid' }),
+  authMiddleware,
+  requireRole('admin', 'technologist'),
+  wrap(updateWorklistStatus)
+);
+
+router.get(
+  '/studies/:studyUid/annotations/dicom',
+  authMiddleware,
+  wrap(listDicomAnnotationObjects)
+);
+router.post(
+  '/studies/:studyUid/annotations/dicom/export',
+  auditLog('annotation.dicom.export', 'annotation', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist', 'technologist'),
+  wrap(async (ctx) => {
+    const result = await exportDicomAnnotations(ctx);
+    ctx.type = 'application/dicom';
+    ctx.set('Content-Disposition', `attachment; filename="${result.fileName}"`);
+    ctx.set('X-DICOM-SOP-Instance-UID', result.sopInstanceUid);
+    ctx.set('X-DICOM-SOP-Class-UID', result.sopClassUid);
+    ctx.body = result.buffer;
+  })
+);
+router.post(
+  '/studies/:studyUid/annotations/dicom/import',
+  auditLog('annotation.dicom.import', 'annotation', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist', 'technologist'),
+  wrap(importDicomAnnotations)
+);
+
+router.get(
+  '/studies/:studyUid/report',
+  auditLog('report.view', 'report', { idParam: 'studyUid' }),
+  authMiddleware,
+  wrap(getReport)
+);
+router.post(
+  '/studies/:studyUid/report',
+  auditLog('report.create', 'report', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist'),
+  wrap(createReport)
+);
+router.put(
+  '/studies/:studyUid/report',
+  auditLog('report.update', 'report', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist'),
+  wrap(updateReport)
+);
+router.post(
+  '/studies/:studyUid/report/review',
+  auditLog('report.review', 'report', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist'),
+  wrap(reviewReport)
+);
+router.post(
+  '/studies/:studyUid/report/sign',
+  auditLog('report.sign', 'report', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist'),
+  wrap(signReport)
+);
+router.post(
+  '/studies/:studyUid/report/reopen',
+  auditLog('report.reopen', 'report', { idParam: 'studyUid' }),
+  authMiddleware,
+  requireRole('admin', 'radiologist'),
+  wrap(reopenReport)
+);
 
 // 归档：admin / technologist
 router.post(

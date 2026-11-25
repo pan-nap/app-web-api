@@ -1,0 +1,92 @@
+<template>
+	<hs-screen title="影像阅片">
+		<hs-card v-if="pacsStore.info.study != null" class="pacs-viewer__summary mx-30">
+			<text class="text-32 fw-700 text-main">{{ pacsStore.info.study.patientName || "未知患者" }}</text>
+			<text class="mt-8 text-24 text-sub">检查号：{{ pacsStore.info.study.accessionNumber || pacsStore.info.study.studyId || pacsStore.info.study.studyInstanceUid }}</text>
+			<view class="mt-16 flex flex-row items-center justify-between">
+				<text class="text-24 text-sub">{{ pacsStore.info.study.studyDate || "未知日期" }}</text>
+				<text class="text-24 fw-700 text-primary">{{ pacsStore.info.study.modalities.join(" / ") || "未知模态" }}</text>
+			</view>
+		</hs-card>
+
+		<view
+			v-if="pacsStore.info.studyLoading || pacsStore.info.previewLoading"
+			class="pacs-viewer__state mx-30 mt-24 h-[620rpx] flex flex-row items-center justify-center bg-black rd-12"
+		>
+			<text class="text-28 text-white">正在加载影像…</text>
+		</view>
+
+		<view
+			v-else-if="pacsStore.currentSeries == null || pacsStore.currentInstance == null"
+			class="pacs-viewer__state mx-30 mt-24 h-[620rpx] flex flex-row items-center justify-center bg-black rd-12"
+		>
+			<text class="text-28 text-white">暂无影像</text>
+		</view>
+
+		<view
+			v-else-if="pacsStore.info.previewError.length > 0"
+			class="pacs-viewer__state mx-30 mt-24 h-[620rpx] flex flex-col items-center justify-center bg-black rd-12"
+		>
+			<text class="text-28 text-white">影像预览加载失败</text>
+			<hs-button class="pacs-viewer__retry mt-24" @tap="handleRetry">
+				<text>重新加载</text>
+			</hs-button>
+		</view>
+
+		<view v-else class="pacs-viewer__preview mx-30 mt-24 h-[620rpx] bg-black rd-12">
+			<image
+				class="pacs-viewer__image w-full h-[620rpx]"
+				:src="pacsStore.info.previewPath"
+				mode="aspectFit"
+			></image>
+		</view>
+
+		<hs-card class="pacs-viewer__navigation mx-30 mt-24">
+			<view class="pacs-viewer__slice flex flex-row items-center justify-between">
+				<hs-button
+					class="pacs-viewer__button basis-[220rpx]"
+					:disabled="pacsStore.info.previewLoading || pacsStore.sliceIndex <= 1"
+					@tap="handlePrevious"
+				>
+					<text>上一张</text>
+				</hs-button>
+				<text class="pacs-viewer__index text-28 fw-700 text-main">{{ pacsStore.sliceIndex }} / {{ pacsStore.sliceCount }}</text>
+				<hs-button
+					class="pacs-viewer__button basis-[220rpx]"
+					:disabled="pacsStore.info.previewLoading || pacsStore.sliceIndex >= pacsStore.sliceCount"
+					@tap="handleNext"
+				>
+					<text>下一张</text>
+				</hs-button>
+			</view>
+			<text class="pacs-viewer__series mt-20 text-24 text-sub">序列：{{ pacsStore.currentSeries?.seriesNumber || "未知" }} · 模态：{{ pacsStore.currentSeries?.modality || pacsStore.info.study?.modalities.join(" / ") || "未知" }}</text>
+		</hs-card>
+	</hs-screen>
+</template>
+
+<script setup>
+import { usePacsStore } from "@/store/pacs.uts";
+
+const pacsStore = usePacsStore();
+
+async function handlePrevious(): Promise<void> {
+	await pacsStore.previousInstance();
+}
+
+async function handleNext(): Promise<void> {
+	await pacsStore.nextInstance();
+}
+
+async function handleRetry(): Promise<void> {
+	await pacsStore.retryPreview();
+}
+
+onLoad((options: OnLoadOptions) => {
+	const studyUid = options["studyUid"] as string | null;
+	pacsStore.openStudy(studyUid ?? "");
+});
+
+onUnload(() => {
+	pacsStore.clearStudy();
+});
+</script>

@@ -1,15 +1,7 @@
 import store from '#services/PacsService';
 import { buildDemoStudy } from '#utils/demoDicom';
 import { success, error } from '#utils/response';
-
-// 读取原始二进制请求体（application/dicom），不经过 JSON bodyParser
-const readRawBody = (ctx) =>
-  new Promise((resolve, reject) => {
-    const chunks = [];
-    ctx.req.on('data', (c) => chunks.push(c));
-    ctx.req.on('end', () => resolve(Buffer.concat(chunks)));
-    ctx.req.on('error', reject);
-  });
+import { readRawDicomBody } from './dicomAnnotations.js';
 
 // C-ECHO：连通性验证，返回 AE Title 与归档统计
 export async function echo(ctx) {
@@ -18,7 +10,7 @@ export async function echo(ctx) {
 
 // STOW-RS：接收 DICOM 实例并归档
 export async function stow(ctx) {
-  const buffer = await readRawBody(ctx);
+  const buffer = await readRawDicomBody(ctx);
   if (!buffer || buffer.length === 0) {
     error(ctx, '请求体为空，需上传 DICOM 文件（application/dicom）');
     return;

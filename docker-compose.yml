@@ -1,0 +1,169 @@
+name: hs-sf-pacs
+
+services:
+  backend-init:
+    build:
+      context: .
+      dockerfile: packages/backend/Dockerfile
+    user: "0:0"
+    command:
+      - sh
+      - -c
+      - mkdir -p /app/packages/backend/uploads /app/packages/backend/orthanc/storage /app/packages/backend/orthanc/db /app/packages/backend/orthanc/worklists /app/packages/backend/orthanc/bin/Configuration && chown -R 1000:999 /app/packages/backend/uploads /app/packages/backend/orthanc/storage /app/packages/backend/orthanc/db /app/packages/backend/orthanc/worklists /app/packages/backend/orthanc/bin/Configuration
+    volumes:
+      - ./packages/backend/uploads:/app/packages/backend/uploads
+      - ./packages/backend/orthanc/storage:/app/packages/backend/orthanc/storage
+      - ./packages/backend/orthanc/db:/app/packages/backend/orthanc/db
+      - ./packages/backend/orthanc/worklists:/app/packages/backend/orthanc/worklists
+      - ./packages/backend/orthanc/bin/Configuration:/app/packages/backend/orthanc/bin/Configuration
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+  mysql:
+    image: mysql:8.4.11
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in packages/backend/.env}"
+      MYSQL_DATABASE: "${DB_NAME:?Set DB_NAME in packages/backend/.env}"
+      MYSQL_USER: "${DB_USER:?Set a non-root DB_USER in packages/backend/.env}"
+      MYSQL_PASSWORD: "${DB_PASSWORD:?Set DB_PASSWORD in packages/backend/.env}"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysqladmin ping --host=127.0.0.1 --user=root --silent
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+  backend:
+    build:
+      context: .
+      dockerfile: packages/backend/Dockerfile
+    restart: unless-stopped
+    init: true
+    user: "1000:999"
+    env_file:
+      - packages/backend/.env
+    environment:
+      NODE_ENV: production
+      DB_HOST: mysql
+      PACS_BACKEND: orthanc
+      ORTHANC_URL: https://orthanc:8042
+      ORTHANC_TLS_CERT: /certs/orthanc/tls.crt
+      ORTHANC_TLS_KEY: /certs/orthanc/tls.key
+      ORTHANC_CA_CERT: /certs/orthanc/ca.crt
+      NODE_EXTRA_CA_CERTS: /certs/orthanc/ca.crt
+      PACS_STORAGE_DIR: /app/packages/backend/uploads/pacs
+      ORTHANC_STORAGE_DIR: /app/packages/backend/orthanc/storage
+      ORTHANC_INDEX_DIR: /app/packages/backend/orthanc/db
+      ORTHANC_WORKLIST_DIR: /app/packages/backend/orthanc/worklists
+      HL7_ENABLED: "${HL7_ENABLED:-false}"
+      HL7_PORT: 2575
+      MPPS_ENABLED: "${MPPS_ENABLED:-false}"
+      MPPS_PORT: 11112
+    volumes:
+      - ./packages/backend/uploads:/app/packages/backend/uploads
+      - ./packages/backend/orthanc/storage:/app/packages/backend/orthanc/storage
+      - ./packages/backend/orthanc/db:/app/packages/backend/orthanc/db
+      - ./packages/backend/orthanc/worklists:/app/packages/backend/orthanc/worklists
+      - ./packages/backend/orthanc/bin/Configuration:/app/packages/backend/orthanc/bin/Configuration
+      - "${ORTHANC_TLS_CERT:?Set ORTHANC_TLS_CERT to a host certificate path}:/certs/orthanc/tls.crt:ro"
+      - "${ORTHANC_TLS_KEY:?Set ORTHANC_TLS_KEY to a host private-key path}:/certs/orthanc/tls.key:ro"
+      - "${ORTHANC_CA_CERT:?Set ORTHANC_CA_CERT to a host CA path}:/certs/orthanc/ca.crt:ro"
+    expose:
+      - "3001"
+      - "2575"
+      - "11112"
+    ports:
+      - "${HL7_BIND_ADDRESS:-127.0.0.1}:${HL7_PORT:-2575}:2575"
+      - "${MPPS_BIND_ADDRESS:-127.0.0.1}:${MPPS_PORT:-11112}:11112"
+    depends_on:
+      backend-init:
+        condition: service_completed_successfully
+      mysql:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + (process.env.PORT || 3001) + '/healthz').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  orthanc:
+    image: orthancteam/orthanc:26.11.1
+    restart: unless-stopped
+    init: true
+    command: ["/etc/orthanc/orthanc-runtime.json"]
+    environment:
+      ORTHANC_USER: "${ORTHANC_USER:?Set ORTHANC_USER in packages/backend/.env}"
+      ORTHANC_PASSWORD: "${ORTHANC_PASSWORD:?Set ORTHANC_PASSWORD in packages/backend/.env}"
+      ORTHANC_CA_CERT: /certs/orthanc/ca.crt
+    volumes:
+      - ./packages/backend/orthanc/storage:/var/lib/orthanc/storage
+      - ./packages/backend/orthanc/db:/var/lib/orthanc/db
+      - ./packages/backend/orthanc/worklists:/var/lib/orthanc/worklists
+      - ./packages/backend/orthanc/bin/Configuration/orthanc-runtime.json:/etc/orthanc/orthanc-runtime.json:ro
+      - "${ORTHANC_TLS_CERT:?Set ORTHANC_TLS_CERT to a host certificate path}:/certs/orthanc/tls.crt:ro"
+      - "${ORTHANC_TLS_KEY:?Set ORTHANC_TLS_KEY to a host private-key path}:/certs/orthanc/tls.key:ro"
+      - "${ORTHANC_CA_CERT:?Set ORTHANC_CA_CERT to a host CA path}:/certs/orthanc/ca.crt:ro"
+    ports:
+      - "${ORTHANC_HTTP_BIND_ADDRESS:-127.0.0.1}:8042:8042"
+      - "${ORTHANC_DICOM_BIND_ADDRESS:-127.0.0.1}:4242:4242"
+    depends_on:
+      backend:
+        condition: service_healthy
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          python3 -c "import base64,os,ssl,urllib.request; ctx=ssl.create_default_context(cafile=os.environ['ORTHANC_CA_CERT']); auth=base64.b64encode((os.environ['ORTHANC_USER']+':'+os.environ['ORTHANC_PASSWORD']).encode()).decode(); req=urllib.request.Request('https://orthanc:8042/system', headers={'Authorization':'Basic '+auth}); urllib.request.urlopen(req, context=ctx, timeout=4).read()"
+      interval: 15s
+      timeout: 8s
+      start_period: 20s
+      retries: 5
+
+  web:
+    build:
+      context: .
+      dockerfile: packages/web/Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${WEB_PORT:-8090}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+      orthanc:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - wget -q -O /dev/null http://127.0.0.1/healthz || exit 1
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 5
+
+volumes:
+  mysql-data:
