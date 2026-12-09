@@ -1,0 +1,61 @@
+<template>
+	<view
+		class="hs-more"
+		:class="rootClass"
+		:style="rootStyle"
+		v-bind="attrs"
+	>
+		<text class="hs-more__text">{{ text }}</text>
+	</view>
+</template>
+
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+
+defineOptions({ inheritAttrs: false });
+
+const themeStore = useThemeStore();
+const attrs = useAttrs();
+
+/** 列表加载状态组件属性 */
+type Props = {
+	/** 加载状态：more 表示加载中，nomore 表示已加载全部 */
+	type?: string;
+};
+
+const props = withDefaults(defineProps<Props>(), {
+	type: "nomore"
+});
+
+const rootClass = computed(() => {
+	return props.type == "more" ? "hs-more--loading" : "hs-more--nomore";
+});
+
+const text = computed(() => {
+	return props.type == "more" ? "正在加载中" : "没有更多数据了";
+});
+
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		"--hs-more-text-color": palette["--hs-text-sub"]
+	};
+});
+
+defineExpose({});
+</script>
+
+<style>
+.hs-more {
+	width: 100%;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+}
+.hs-more__text {
+	font-size: 26rpx;
+	color: var(--hs-more-text-color);
+}
+</style>

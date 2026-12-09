@@ -1,0 +1,202 @@
+<template>
+	<picker
+		class="hs-select"
+		:class="rootClass"
+		:style="rootStyle"
+		v-bind="attrs"
+		:range="options"
+		:range-key="labelText"
+		:value="pickerIndex"
+		:disabled="props.disabled"
+		@tap="visible = true"
+		@cancel="visible = false"
+		@change="onChange"
+	>
+		<view
+			v-if="showCustom"
+			class="hs-select__trigger"
+		>
+			<text
+				class="hs-select__value"
+				:class="displayValue.length == 0 ? 'hs-select__value--placeholder' : ''"
+			>
+				{{ displayValue || placeholder }}
+			</text>
+			<text
+				v-if="clearable && hasValue && !props.disabled"
+				class="hs-select__clear"
+				@tap.stop="clear"
+			>
+				×
+			</text>
+			<text
+				v-if="showGuide"
+				class="hs-select__guide"
+				:class="visible ? 'hs-select__guide--open' : ''"
+			>
+				›
+			</text>
+		</view>
+		<slot
+			v-else
+			:value="displayValue"
+			:show="visible"
+		></slot>
+	</picker>
+</template>
+
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+import type { FormItemContext } from "../../types/form.uts";
+
+defineOptions({ inheritAttrs: false });
+
+const themeStore = useThemeStore();
+const attrs = useAttrs();
+const formItem = inject<FormItemContext | null>("hsFormItem", null);
+
+/** 选择器组件属性 */
+type Props = {
+	/** 当前选中值 */
+	modelValue?: any;
+	/** 可选项数据列表 */
+	options?: any[];
+	/** 选项展示文字对应的字段名 */
+	labelText?: string;
+	/** 选项实际值对应的字段名 */
+	labelValue?: string;
+	/** 是否允许清空选择 */
+	clearable?: boolean;
+	/** 是否展示右侧指示箭头 */
+	showGuide?: boolean;
+	/** 是否展示自定义输入入口 */
+	showCustom?: boolean;
+	/** 未选择时的占位提示 */
+	placeholder?: string;
+	/** 是否禁用选择器 */
+	disabled?: boolean;
+};
+
+const props = withDefaults(defineProps<Props>(), {
+	modelValue: "",
+	options: (): any[] => [],
+	labelText: "label",
+	labelValue: "value",
+	clearable: true,
+	showGuide: true,
+	showCustom: true,
+	placeholder: "请选择",
+	disabled: false
+});
+
+const emit = defineEmits<{
+	(e: "update:modelValue", value: any): void;
+	(e: "change", value: any): void;
+}>();
+
+const visible = ref(false);
+const selectedIndex = computed(() => {
+	return props.options.findIndex((item: any): boolean => item[props.labelValue] == props.modelValue);
+});
+
+const pickerIndex = computed(() => {
+	return selectedIndex.value >= 0 ? selectedIndex.value : 0;
+});
+
+const selectedItem = computed(() => {
+	return selectedIndex.value >= 0 ? props.options[selectedIndex.value] : null;
+});
+
+const displayValue = computed(() => {
+	const item = selectedItem.value;
+	return item != null ? `${item[props.labelText] ?? ""}` : `${props.modelValue ?? ""}`;
+});
+
+const hasValue = computed(() => {
+	return props.modelValue !== "" && props.modelValue != null;
+});
+
+const rootClass = computed(() => {
+	return props.disabled ? "hs-select--disabled" : "";
+});
+
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		"--hs-select-text-color": palette["--hs-text-main"],
+		"--hs-select-placeholder-color": palette["--hs-text-placeholder"],
+		"--hs-select-icon-color": palette["--hs-text-sub"]
+	};
+});
+
+function onChange(event: UniPickerChangeEvent) {
+	visible.value = false;
+	const index = Number(event.detail.value);
+	const item = props.options[index];
+	if (item == null) return;
+	const value = item[props.labelValue];
+	emitUpdate(value);
+}
+
+function clear() {
+	if (props.disabled) return;
+	visible.value = false;
+	emitUpdate("");
+}
+
+function emitUpdate(value: any) {
+	emit("update:modelValue", value);
+	emit("change", value);
+	const context = formItem;
+	if (context != null) {
+		context.validate();
+	}
+}
+
+defineExpose({
+	clear,
+	getValue: (): any => props.modelValue
+});
+</script>
+
+<style>
+.hs-select {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+}
+.hs-select__trigger {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+}
+.hs-select__value {
+	font-size: 28rpx;
+	color: var(--hs-select-text-color);
+	text-align: right;
+}
+.hs-select__value--placeholder {
+	color: var(--hs-select-placeholder-color);
+}
+.hs-select__clear,
+.hs-select__guide {
+	font-size: 30rpx;
+	color: var(--hs-select-icon-color);
+}
+.hs-select__clear {
+	padding-left: 10rpx;
+	padding-right: 10rpx;
+}
+.hs-select__guide {
+	padding-left: 10rpx;
+	transition-property: transform;
+	transition-duration: 200ms;
+}
+.hs-select__guide--open {
+	transform: rotate(90deg);
+}
+.hs-select--disabled {
+	opacity: 0.6;
+}
+</style>

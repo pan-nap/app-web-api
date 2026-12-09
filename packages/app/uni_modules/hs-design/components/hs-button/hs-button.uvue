@@ -1,5 +1,12 @@
 <template>
-	<view ref="buttonEl" class="hs-button" :class="rootClass" :style="rootStyle" @touchstart.stop="onTouchStart" @tap="handleClick">
+	<view
+		ref="buttonEl"
+		class="hs-button"
+		:class="rootClass"
+		:style="rootStyle"
+		@touchstart.stop="onTouchStart"
+		@tap="handleClick"
+	>
 		<!-- 波纹层：绝对定位圆形 view，先渲染再靠 transition 扩散；元素本身不 flatten 才能跑动画 -->
 		<view
 			v-for="r in ripples"
@@ -8,75 +15,104 @@
 			:class="r.active ? 'hs-button__ripple--on' : 'hs-button__ripple--init'"
 			:style="rippleStyle(r)"
 		></view>
-		<text v-if="loading" class="hs-button__label" :class="labelClass">加载中…</text>
-		<text v-else class="hs-button__label" :class="labelClass"><slot></slot></text>
+		<loading v-if="_loading" />
+		<text
+			class="hs-button__label"
+			:class="labelClass"
+			:style="labelStyle"
+		>
+			<slot></slot>
+		</text>
 	</view>
 </template>
 
-<script setup>
-import { hsTheme, hsDarkTheme } from '../../theme.js'
-import { useThemeStore } from '../../store/theme.uts'
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
 
-const themeStore = useThemeStore()
+const themeStore = useThemeStore();
 
-const props = withDefaults(
-	defineProps<{
-		onClick?: () => Promise<void>;
-		type?: string; // primary | default | warn
-		disabled?: boolean;
-		rippleColor?: string;
-		rippleDuration?: number;
-	}>(),
-	{
-		type: "default",
-		disabled: false,
-		rippleColor: "rgba(255,255,255,0.55)",
-		rippleDuration: 450
-	}
-);
+// 内联类型字面量在 Android 编译下不被支持，统一先声明 type Props 再 defineProps<Props>()
+/** 按钮组件属性 */
+type Props = {
+	/** 点击回调 */
+	onClick?: () => any;
+	/** 按钮类型：primary、default 或 warn */
+	type?: string;
+	/** 是否禁用按钮 */
+	disabled?: boolean;
+	/** 自定义文字颜色 */
+	textColor?: string;
+	/** 点击波纹颜色 */
+	rippleColor?: string;
+	/** 点击波纹动画时长，单位为毫秒 */
+	rippleDuration?: number;
+};
 
-const loading = ref(false);
+const props = withDefaults(defineProps<Props>(), {
+	type: "default",
+	disabled: false,
+	textColor: "",
+	rippleColor: "rgba(255,255,255,0.55)",
+	rippleDuration: 450
+});
 
-// ===== 点击脉冲（1.1 缩放 200ms） =====
-// 前 100ms 1→1.1，后 100ms 1.1→1；transition-duration 各 100ms，合计 200ms
+const _loading = ref(false);
+
+// ===== 点击脉冲（1.01 缩放 200ms） =====
+// 前 100ms 1→1.01，后 100ms 1.01→1；transition-duration 各 100ms，合计 200ms
 const pressed = ref(false);
-let pulseTimer : number | null = null;
+let pulseTimer: number | null = null;
 
 const rootStyle = computed(() => {
 	// 参考 el-button：根节点只定义按钮自身需要的组件级变量（--hs-button-*），
 	// 值从主题色板取字面量（App 端变量值不能嵌套 var()），暗黑切换时随 isDark 重算
-	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
 	return {
-		'--hs-button-bg-color': palette['--hs-gray'],
-		'--hs-button-text-color': palette['--hs-text-main'],
-		'--hs-button-primary-bg-color': palette['--hs-primary'],
-		'--hs-button-primary-text-color': '#ffffff',
-		'--hs-button-warn-bg-color': palette['--hs-error'],
-		'--hs-button-warn-text-color': '#ffffff',
-		'transform': `scale(${pressed.value ? 1.01 : 1})`
-	}
+		"--hs-button-bg-color": palette["--hs-gray"],
+		"--hs-button-text-color": palette["--hs-text-main"],
+		"--hs-button-primary-bg-color": palette["--hs-primary"],
+		"--hs-button-primary-text-color": "#ffffff",
+		"--hs-button-warn-bg-color": palette["--hs-error"],
+		"--hs-button-warn-text-color": "#ffffff",
+		transform: `scale(${pressed.value ? 1.01 : 1})`
+	};
 });
 
 // ===== 波纹状态 =====
+/** 按钮点击波纹状态 */
 type Ripple = {
-	id : number;
-	left : number;
-	top : number;
-	size : number;
-	active : boolean;
+	/** 波纹唯一标识 */
+	id: number;
+	/** 波纹中心横坐标，单位为像素 */
+	left: number;
+	/** 波纹中心纵坐标，单位为像素 */
+	top: number;
+	/** 波纹直径，单位为像素 */
+	size: number;
+	/** 是否正在展示波纹动画 */
+	active: boolean;
 };
 
 const ripples = ref<Ripple[]>([]);
 const buttonEl = ref<UniElement | null>(null);
+const rippleTimers = new Map<number, number>();
 let seq = 1;
 
 const rootClass = computed(() => {
-	const arr : string[] = [];
+	const arr: string[] = [];
 	if (props.type == "primary") arr.push("hs-button--primary");
 	else if (props.type == "warn") arr.push("hs-button--warn");
 	else arr.push("hs-button--default");
 	if (props.disabled) arr.push("hs-button--disabled");
+	// on-click 回调执行期间置灰，给出不重复提交的视觉反馈
+	if (_loading.value) arr.push("hs-button--loading");
 	return arr;
+});
+
+// 外部自定义文字色：不传时返回空对象，保持组件内建 label 配色不受影响
+const labelStyle = computed(() => {
+	return props.textColor != "" ? { color: props.textColor } : {};
 });
 
 const labelClass = computed(() => {
@@ -85,13 +121,15 @@ const labelClass = computed(() => {
 	return "hs-button__label--default";
 });
 
-function rippleStyle(r : Ripple) : string {
+function rippleStyle(r: Ripple): string {
 	return `left:${r.left}px;top:${r.top}px;width:${r.size}px;height:${r.size}px;background-color:${props.rippleColor};transition-duration:${props.rippleDuration}ms;`;
 }
 
-function onTouchStart(e : UniTouchEvent) {
-	if (props.disabled) return;
-	// 脉冲：先展开到 1.1，100ms 后回到 1（transition 会自动跑后半段）
+function onTouchStart(e: UniTouchEvent) {
+	if (_loading.value || props.disabled) return;
+	const t = e.touches[0];
+	if (t == null) return;
+	// 脉冲：先展开到 1.01，100ms 后回到 1（transition 会自动跑后半段）
 	if (pulseTimer != null) {
 		clearTimeout(pulseTimer);
 		pulseTimer = null;
@@ -103,13 +141,12 @@ function onTouchStart(e : UniTouchEvent) {
 	}, 100);
 	const rect = buttonEl.value?.getBoundingClientRect();
 	if (rect == null) return;
-	const t = e.touches[0];
 	const relX = t.clientX - rect.left;
 	const relY = t.clientY - rect.top;
 	// 直径取长边 2 倍：任何角落按下都能覆盖全区域
 	const size = Math.max(rect.width, rect.height) * 2;
 	const id = seq++;
-	const item : Ripple = {
+	const item: Ripple = {
 		id: id,
 		left: relX - size / 2,
 		top: relY - size / 2,
@@ -122,19 +159,25 @@ function onTouchStart(e : UniTouchEvent) {
 		const target = ripples.value.find((v) => v.id == id);
 		if (target != null) target.active = true;
 	});
-	setTimeout(() => {
+	const timer = setTimeout(() => {
 		ripples.value = ripples.value.filter((v) => v.id != id);
+		rippleTimers.delete(id);
 	}, props.rippleDuration + 80);
+	rippleTimers.set(id, timer);
 }
 
 async function handleClick() {
-	if (loading.value || props.disabled) return;
-	if (props.onClick == null) return; // 外部走 @tap fallthrough，无需拦截
-	loading.value = true;
+	if (_loading.value || props.disabled) return;
+	const handler = props.onClick;
+	if (handler == null) return; // 外部走 @tap fallthrough，无需拦截
+	_loading.value = true;
 	try {
-		await props.onClick();
+		await handler();
+	} catch (_error) {
+		// 接口错误提示已由 request 拦截器统一给出，此处只记录处理函数自身的异常，不重复弹 toast
+		console.error("hs-button: 点击处理失败", _error);
 	} finally {
-		loading.value = false;
+		_loading.value = false;
 	}
 }
 
@@ -144,6 +187,8 @@ onUnmounted(() => {
 		clearTimeout(pulseTimer);
 		pulseTimer = null;
 	}
+	rippleTimers.forEach((timer: number) => clearTimeout(timer));
+	rippleTimers.clear();
 });
 </script>
 
@@ -207,6 +252,10 @@ onUnmounted(() => {
 	background-color: var(--hs-button-warn-bg-color);
 }
 .hs-button--disabled {
+	opacity: 0.6;
+}
+/* onClick 回调进行中（组件内置防连续点击锁） */
+.hs-button--loading {
 	opacity: 0.6;
 }
 </style>

@@ -7,11 +7,39 @@ import com.tencent.imsdk.v2.V2TIMManager
 import com.tencent.imsdk.v2.V2TIMSDKConfig
 import com.tencent.imsdk.v2.V2TIMCallback
 import com.tencent.imsdk.v2.V2TIMMessage
+import com.tencent.imsdk.v2.V2TIMImageElem
 import com.tencent.imsdk.v2.V2TIMSDKListener
 import com.tencent.imsdk.v2.V2TIMAdvancedMsgListener
 import com.tencent.imsdk.v2.V2TIMSendCallback
 import com.tencent.imsdk.v2.V2TIMOfflinePushInfo
 import com.tencent.imsdk.v2.V2TIMValueCallback
+import com.tencent.imsdk.v2.V2TIMConversation
+import com.tencent.imsdk.v2.V2TIMConversationListener
+import com.tencent.imsdk.v2.V2TIMConversationListFilter
+import com.tencent.imsdk.v2.V2TIMConversationResult
+import org.json.JSONObject
+
+private data class CachedMessage(
+    val msgId: String,
+    val sender: String,
+    val type: Int,
+    val text: String,
+    val extra: String,
+    val extension: String,
+    val timestamp: Long,
+    val isSelf: Boolean
+)
+
+private data class ConversationRecord(
+    val conversationId: String,
+    var avatar: String,
+    var nickname: String,
+    var lastMessage: CachedMessage?,
+    var lastMessageTime: Long,
+    var unreadCount: Int,
+    var hasCustomAvatar: Boolean = false,
+    var hasCustomNickname: Boolean = false
+)
 
 /**
  * 腾讯 IM SDK 桥接类
@@ -42,6 +70,9 @@ class IMBridge private constructor() {
         private val _messageCache = mutableMapOf<String, V2TIMMessage>()
         // 分页游标：userId → lastMsg
         private val _lastMsgForPagination = mutableMapOf<String, V2TIMMessage>()
+        private val _messageIdAliases = mutableMapOf<String, String>()
+        private val _conversations = mutableMapOf<String, ConversationRecord>()
+        private const val CONVERSATION_STORE_PREFIX = "hs_im_c2c_conversations_"
 
         // ========== 回调 ==========
         private var _onKickedOffline: (() -> Unit)? = null
@@ -49,14 +80,19 @@ class IMBridge private constructor() {
         private var _onConnecting: (() -> Unit)? = null
         private var _onConnectSuccess: (() -> Unit)? = null
         private var _onConnectFailed: ((Int, String) -> Unit)? = null
-        // (msgId, sender, type, text, extra, timestamp, isSelf)
-        private var _onMessageReceived: ((String, String, Int, String, String, Long, Boolean) -> Unit)? = null
-        // (msgId, sender, type, text, extra, timestamp, isSelf)
+        // (msgId, sender, type, text, extra, extension, timestamp, isSelf)
+        private var _onMessageReceived: ((String, String, Int, String, String, String, Long, Boolean) -> Unit)? = null
         private var _onMessageRevoked: ((String) -> Unit)? = null
         private var _onLoginSuccess: (() -> Unit)? = null
         private var _onLoginFailed: ((Int, String) -> Unit)? = null
         private var _onLogoutSuccess: (() -> Unit)? = null
         private var _onMessageSendSuccess: ((String, String) -> Unit)? = null
+        private var _onMessageSendFailed: ((String, Int, String) -> Unit)? = null
+        private var _onC2CConversationChanged: ((String, String, String, String, String, Int, String, String, String, Long, Boolean, Int) -> Unit)? = null
+        private var _onC2CConversationRemoved: ((String) -> Unit)? = null
+        private var advancedMsgListener: V2TIMAdvancedMsgListener? = null
+        private var sdkListener: V2TIMSDKListener? = null
+        private var conversationListener: V2TIMConversationListener? = null
         // 最近一次视频消息的封面路径（供 UTS 层在创建本地消息时使用）
         private var _lastVideoSnapshotPath: String = ""
 
@@ -78,7 +114,7 @@ class IMBridge private constructor() {
         fun setOnConnectFailed(cb: ((Int, String) -> Unit)?) { _onConnectFailed = cb }
 
         @JvmStatic
-        fun setOnMessageReceived(cb: ((String, String, Int, String, String, Long, Boolean) -> Unit)?) {
+        fun setOnMessageReceived(cb: ((String, String, Int, String, String, String, Long, Boolean) -> Unit)?) {
             _onMessageReceived = cb
         }
 
@@ -97,6 +133,17 @@ class IMBridge private constructor() {
         @JvmStatic
         fun setOnMessageSendSuccess(cb: ((String, String) -> Unit)?) { _onMessageSendSuccess = cb }
 
+        @JvmStatic
+        fun setOnMessageSendFailed(cb: ((String, Int, String) -> Unit)?) { _onMessageSendFailed = cb }
+
+        @JvmStatic
+        fun setOnC2CConversationChanged(cb: ((String, String, String, String, String, Int, String, String, String, Long, Boolean, Int) -> Unit)?) {
+            _onC2CConversationChanged = cb
+        }
+
+        @JvmStatic
+        fun setOnC2CConversationRemoved(cb: ((String) -> Unit)?) { _onC2CConversationRemoved = cb }
+
         // ========== 工具方法 ==========
 
         private fun getMessageType(msg: V2TIMMessage): Int {
@@ -111,8 +158,11 @@ class IMBridge private constructor() {
         }
 
         private fun getMessageText(msg: V2TIMMessage): String {
-            val elem = msg.textElem ?: return ""
-            return elem.text ?: ""
+            val elem = msg.textElem
+            if (elem != null) return elem.text ?: ""
+            val custom = msg.customElem
+            if (custom != null) return custom.description ?: "[自定义消息]"
+            return ""
         }
 
         /** 获取消息的附加数据（图片路径/视频路径/语音路径/自定义数据等） */
@@ -120,7 +170,18 @@ class IMBridge private constructor() {
             return when {
                 msg.imageElem != null -> {
                     val img = msg.imageElem
-                    img.path ?: ""
+                    val local = img.path ?: ""
+                    if (local.isNotEmpty()) {
+                        local
+                    } else {
+                        // 历史消息/重启后 path 为空，回退 imageList 中的远端 URL
+                        val images = img.imageList ?: mutableListOf()
+                        val pick = images.firstOrNull { it.type == V2TIMImageElem.V2TIM_IMAGE_TYPE_LARGE }
+                            ?: images.firstOrNull { it.type == V2TIMImageElem.V2TIM_IMAGE_TYPE_ORIGIN }
+                            ?: images.firstOrNull { it.type == V2TIMImageElem.V2TIM_IMAGE_TYPE_THUMB }
+                            ?: images.firstOrNull()
+                        pick?.url ?: ""
+                    }
                 }
                 msg.videoElem != null -> {
                     val v = msg.videoElem
@@ -128,7 +189,7 @@ class IMBridge private constructor() {
                 }
                 msg.soundElem != null -> {
                     val s = msg.soundElem
-                    (s.path ?: "") + "|" + s.dataSize
+                    (s.path ?: "") + "|" + s.duration
                 }
                 msg.customElem != null -> {
                     val c = msg.customElem
@@ -139,11 +200,225 @@ class IMBridge private constructor() {
             }
         }
 
-        /** 缓存消息（用于删除/撤回/已读回执） */
+        private fun getMessageExtension(msg: V2TIMMessage): String {
+            val bytes = msg.customElem?.extension ?: return ""
+            return if (bytes.isNotEmpty()) String(bytes, Charsets.UTF_8) else ""
+        }
+
+        private fun toCachedMessage(msg: V2TIMMessage): CachedMessage {
+            val sender = msg.sender ?: ""
+            return CachedMessage(
+                msgId = msg.msgID ?: "",
+                sender = sender,
+                type = getMessageType(msg),
+                text = getMessageText(msg),
+                extra = getMessageExtra(msg),
+                extension = getMessageExtension(msg),
+                timestamp = msg.timestamp,
+                isSelf = sender == _currentUserId
+            )
+        }
+
+        private fun emitMessage(msg: V2TIMMessage) {
+            val cached = toCachedMessage(msg)
+            _onMessageReceived?.invoke(
+                cached.msgId, cached.sender, cached.type, cached.text, cached.extra,
+                cached.extension, cached.timestamp, cached.isSelf
+            )
+        }
+
+        /** 缓存消息并按真实 ID 去重；临时 ID 保留别名用于删除/撤回/回执。 */
         private fun cacheMessage(msg: V2TIMMessage) {
             val id = msg.msgID ?: return
+            if (id.isEmpty()) return
+            val aliases = mutableListOf<String>()
+            for ((tempId, realId) in _messageIdAliases) {
+                if (realId == id) aliases.add(tempId)
+            }
+            if (_messageCache.containsKey(id)) {
+                _messageCache[id] = msg
+                return
+            }
             _messageCache[id] = msg
             _localMessages.add(msg)
+            for (tempId in aliases) {
+                val index = _localMessages.indexOfFirst { it.msgID == tempId }
+                if (index >= 0) _localMessages.removeAt(index)
+            }
+        }
+
+        private fun replaceMessageId(tempMsgId: String, realMsgId: String, msg: V2TIMMessage) {
+            if (tempMsgId.isEmpty()) return
+            if (tempMsgId == realMsgId) {
+                cacheMessage(msg)
+                return
+            }
+            _messageCache.remove(tempMsgId)
+            _localMessages.removeAll { it.msgID == tempMsgId }
+            _messageIdAliases[tempMsgId] = realMsgId
+            cacheMessage(msg)
+        }
+
+        private fun resolveMessage(msgId: String): V2TIMMessage? {
+            val realId = _messageIdAliases[msgId]
+            return if (realId != null) _messageCache[realId] else _messageCache[msgId]
+        }
+
+        private fun dispatchConversation(
+            record: ConversationRecord,
+            callback: (String, String, String, String, String, Int, String, String, String, Long, Boolean, Int) -> Unit
+        ) {
+            val message = record.lastMessage
+            if (message == null) {
+                callback(
+                    record.conversationId, record.avatar, record.nickname, "", "", 0,
+                    "", "", "", record.lastMessageTime, false, record.unreadCount
+                )
+            } else {
+                callback(
+                    record.conversationId, record.avatar, record.nickname,
+                    message.msgId, message.sender, message.type, message.text, message.extra,
+                    message.extension, message.timestamp, message.isSelf, record.unreadCount
+                )
+            }
+        }
+
+        private fun emitConversation(record: ConversationRecord) {
+            val callback = _onC2CConversationChanged ?: return
+            dispatchConversation(record, callback)
+        }
+
+        private fun updateConversationFromMessage(msg: V2TIMMessage, incrementUnread: Boolean) {
+            if ((msg.groupID ?: "").isNotEmpty()) return
+            val sender = msg.sender ?: ""
+            val peerId = if (sender == _currentUserId) (msg.userID ?: "") else sender
+            if (peerId.isEmpty() || sender.isEmpty()) return
+            val cached = toCachedMessage(msg)
+            val previous = _conversations[peerId]
+            if (previous != null && cached.timestamp < previous.lastMessageTime) return
+            val unreadCount = if (incrementUnread && !cached.isSelf) (previous?.unreadCount ?: 0) + 1 else (previous?.unreadCount ?: 0)
+            val record = ConversationRecord(
+                conversationId = peerId,
+                avatar = if (previous?.hasCustomAvatar == true) previous.avatar
+                    else msg.faceUrl?.takeIf { it.isNotEmpty() } ?: previous?.avatar ?: "",
+                nickname = if (previous?.hasCustomNickname == true) previous.nickname
+                    else msg.nickName?.takeIf { it.isNotEmpty() }
+                        ?: msg.friendRemark?.takeIf { it.isNotEmpty() } ?: previous?.nickname ?: peerId,
+                lastMessage = cached,
+                lastMessageTime = cached.timestamp,
+                unreadCount = unreadCount,
+                hasCustomAvatar = previous?.hasCustomAvatar ?: false,
+                hasCustomNickname = previous?.hasCustomNickname ?: false
+            )
+            _conversations[peerId] = record
+            persistConversations()
+            emitConversation(record)
+        }
+
+        private fun updateConversation(conversation: V2TIMConversation) {
+            if (conversation.type != V2TIMConversation.V2TIM_C2C) return
+            val id = conversation.userID ?: conversation.conversationID ?: return
+            if (id.isEmpty()) return
+            val lastMessage = conversation.lastMessage
+            val latestCached = if (lastMessage != null) toCachedMessage(lastMessage) else null
+            val previous = _conversations[id]
+            val useLastMessage = latestCached != null && (previous?.lastMessageTime ?: 0L) <= latestCached.timestamp
+            val record = ConversationRecord(
+                conversationId = id,
+                avatar = if (previous?.hasCustomAvatar == true) previous.avatar
+                    else conversation.faceUrl?.takeIf { it.isNotEmpty() } ?: previous?.avatar ?: "",
+                nickname = if (previous?.hasCustomNickname == true) previous.nickname
+                    else conversation.showName?.takeIf { it.isNotEmpty() } ?: previous?.nickname ?: id,
+                lastMessage = if (useLastMessage) latestCached else previous?.lastMessage,
+                lastMessageTime = if (useLastMessage) latestCached?.timestamp ?: 0L else previous?.lastMessageTime ?: 0L,
+                unreadCount = conversation.unreadCount,
+                hasCustomAvatar = previous?.hasCustomAvatar ?: false,
+                hasCustomNickname = previous?.hasCustomNickname ?: false
+            )
+            _conversations[id] = record
+            if (lastMessage != null) cacheMessage(lastMessage)
+            persistConversations()
+            emitConversation(record)
+        }
+
+        private fun conversationStoreKey(): String {
+            return CONVERSATION_STORE_PREFIX + _currentUserId
+        }
+
+        private fun persistConversations() {
+            val context = _context ?: return
+            if (_currentUserId.isEmpty()) return
+            val root = JSONObject()
+            for (record in _conversations.values) {
+                val item = JSONObject()
+                item.put("avatar", record.avatar)
+                item.put("nickname", record.nickname)
+                item.put("lastMessageTime", record.lastMessageTime)
+                item.put("unreadCount", record.unreadCount)
+                item.put("hasCustomAvatar", record.hasCustomAvatar)
+                item.put("hasCustomNickname", record.hasCustomNickname)
+                val message = record.lastMessage
+                if (message != null) {
+                    val messageJson = JSONObject()
+                    messageJson.put("msgId", message.msgId)
+                    messageJson.put("sender", message.sender)
+                    messageJson.put("type", message.type)
+                    messageJson.put("text", message.text)
+                    messageJson.put("extra", message.extra)
+                    messageJson.put("extension", message.extension)
+                    messageJson.put("timestamp", message.timestamp)
+                    messageJson.put("isSelf", message.isSelf)
+                    item.put("lastMessage", messageJson)
+                }
+                root.put(record.conversationId, item)
+            }
+            context.getSharedPreferences(CONVERSATION_STORE_PREFIX, Context.MODE_PRIVATE)
+                .edit().putString(conversationStoreKey(), root.toString()).apply()
+        }
+
+        private fun loadConversations() {
+            _conversations.clear()
+            val context = _context ?: return
+            if (_currentUserId.isEmpty()) return
+            val serialized = context.getSharedPreferences(CONVERSATION_STORE_PREFIX, Context.MODE_PRIVATE)
+                .getString(conversationStoreKey(), "{}") ?: "{}"
+            try {
+                val root = JSONObject(serialized)
+                for (id in root.keys()) {
+                    val item = root.optJSONObject(id) ?: continue
+                    val messageJson = item.optJSONObject("lastMessage")
+                    val message = if (messageJson != null) CachedMessage(
+                        msgId = messageJson.optString("msgId"),
+                        sender = messageJson.optString("sender"),
+                        type = messageJson.optInt("type"),
+                        text = messageJson.optString("text"),
+                        extra = messageJson.optString("extra"),
+                        extension = messageJson.optString("extension"),
+                        timestamp = messageJson.optLong("timestamp"),
+                        isSelf = messageJson.optBoolean("isSelf")
+                    ) else null
+                    _conversations[id] = ConversationRecord(
+                        conversationId = id,
+                        avatar = item.optString("avatar"),
+                        nickname = item.optString("nickname", id),
+                        lastMessage = message,
+                        lastMessageTime = item.optLong("lastMessageTime"),
+                        unreadCount = item.optInt("unreadCount"),
+                        hasCustomAvatar = item.optBoolean("hasCustomAvatar"),
+                        hasCustomNickname = item.optBoolean("hasCustomNickname")
+                    )
+                }
+            } catch (e: Exception) {
+                console.log("IMBridge: 读取会话索引失败 - " + e.message)
+            }
+        }
+
+        private fun clearAccountState() {
+            _localMessages.clear()
+            _messageCache.clear()
+            _messageIdAliases.clear()
+            _lastMsgForPagination.clear()
+            _conversations.clear()
         }
 
         // ========== 初始化 ==========
@@ -158,11 +433,15 @@ class IMBridge private constructor() {
                 val mgr = V2TIMManager.getInstance()
                 val config = V2TIMSDKConfig()
                 val ok = mgr.initSDK(context, sdkAppId.toInt(), config)
+                if (!ok) {
+                    console.log("IMBridge: init 失败, sdkAppId=" + sdkAppId)
+                    return false
+                }
                 manager = mgr
                 _context = context
-                console.log("IMBridge: init 结果=" + ok + ", sdkAppId=" + sdkAppId)
+                console.log("IMBridge: init 结果=true, sdkAppId=" + sdkAppId)
                 registerListeners(mgr)
-                return ok
+                return true
             } catch (e: Exception) {
                 console.log("IMBridge: init 异常 - " + e.message)
                 return false
@@ -187,6 +466,7 @@ class IMBridge private constructor() {
                     console.log("IMBridge: 登录成功 userId=" + userId)
                     _isLoggedIn = true
                     _currentUserId = userId
+                    loadConversations()
                     _onLoginSuccess?.invoke()
                 }
                 override fun onError(code: Int, desc: String?) {
@@ -204,13 +484,17 @@ class IMBridge private constructor() {
             mgr.logout(object : V2TIMCallback {
                 override fun onSuccess() {
                     console.log("IMBridge: 登出成功")
+                    persistConversations()
                     _isLoggedIn = false
                     _currentUserId = ""
+                    clearAccountState()
                     _onLogoutSuccess?.invoke()
                 }
                 override fun onError(code: Int, desc: String?) {
+                    persistConversations()
                     _isLoggedIn = false
                     _currentUserId = ""
+                    clearAccountState()
                     _onLogoutSuccess?.invoke()
                 }
             })
@@ -225,38 +509,51 @@ class IMBridge private constructor() {
 
         // ========== 消息发送 ==========
 
-        /** 内部：发送 V2TIMMessage，返回 msgId，失败返回空串 */
+        /** 内部：发送 V2TIMMessage，返回临时 msgId；创建/调用失败时返回空串并回调。 */
         private fun sendMessageInternal(msg: V2TIMMessage?, toUserId: String): String {
-            val mgr = manager ?: return ""
-            if (msg == null || !_isLoggedIn) return ""
+            val mgr = manager
+            if (msg == null || !_isLoggedIn || mgr == null || toUserId.isEmpty()) {
+                _onMessageSendFailed?.invoke("", -1, "消息创建失败或当前未登录")
+                return ""
+            }
             var msgId = msg.msgID ?: ""
             if (msgId.isEmpty()) {
                 msgId = java.util.UUID.randomUUID().toString()
                 console.log("IMBridge: 生成临时 msgId=" + msgId)
             }
             cacheMessage(msg)
-            V2TIMManager.getMessageManager().sendMessage(
-                msg, toUserId, "", V2TIMMessage.V2TIM_PRIORITY_DEFAULT, false, null,
-                object : V2TIMSendCallback<V2TIMMessage> {
-                    override fun onSuccess(message: V2TIMMessage) {
-                        val realMsgId = message.msgID ?: ""
-                        console.log("IMBridge: 消息发送成功 tempMsgId=" + msgId + ", realMsgId=" + realMsgId)
-                        cacheMessage(message)
-                        if (realMsgId.isNotEmpty() && realMsgId != msgId) {
+            return try {
+                V2TIMManager.getMessageManager().sendMessage(
+                    msg, toUserId, "", V2TIMMessage.V2TIM_PRIORITY_DEFAULT, false, null,
+                    object : V2TIMSendCallback<V2TIMMessage> {
+                        override fun onSuccess(message: V2TIMMessage) {
+                            val realMsgId = message.msgID?.takeIf { it.isNotEmpty() } ?: msgId
+                            console.log("IMBridge: 消息发送成功 tempMsgId=" + msgId + ", realMsgId=" + realMsgId)
+                            replaceMessageId(msgId, realMsgId, message)
+                            updateConversationFromMessage(message, false)
                             _onMessageSendSuccess?.invoke(msgId, realMsgId)
                         }
-                    }
-                    override fun onError(code: Int, desc: String?) {
-                        console.log("IMBridge: 消息发送失败 code=" + code + ", desc=" + (desc ?: ""))
-                    }
-                    override fun onProgress(progress: Int) {}
-                })
-            return msgId
+                        override fun onError(code: Int, desc: String?) {
+                            val error = desc ?: "未知错误"
+                            console.log("IMBridge: 消息发送失败 tempMsgId=" + msgId + ", code=" + code + ", desc=" + error)
+                            _onMessageSendFailed?.invoke(msgId, code, error)
+                        }
+                        override fun onProgress(progress: Int) {}
+                    })
+                msgId
+            } catch (e: Exception) {
+                val error = e.message ?: "发送异常"
+                _onMessageSendFailed?.invoke(msgId, -1, error)
+                ""
+            }
         }
 
         @JvmStatic
         fun sendTextMessage(toUserId: String, text: String): String {
-            if (text.isEmpty()) return ""
+            if (text.isEmpty()) {
+                _onMessageSendFailed?.invoke("", -1, "文本不能为空")
+                return ""
+            }
             val msg = V2TIMManager.getMessageManager().createTextMessage(text)
             console.log("IMBridge: 发送文本消息 to=" + toUserId + ", text=" + text)
             return sendMessageInternal(msg, toUserId)
@@ -267,6 +564,7 @@ class IMBridge private constructor() {
             console.log("IMBridge: sendImageMessage 开始, to=" + toUserId + ", path=" + imagePath)
             if (imagePath.isEmpty()) {
                 console.error("IMBridge: 图片路径为空")
+                _onMessageSendFailed?.invoke("", -1, "图片路径为空")
                 return ""
             }
             val realPath = if (imagePath.startsWith("file://")) imagePath.substring(7) else imagePath
@@ -274,6 +572,7 @@ class IMBridge private constructor() {
             console.log("IMBridge: createImageMessage 结果, msg=" + msg + ", msgId=" + (msg?.msgID ?: "null"))
             if (msg == null) {
                 console.error("IMBridge: createImageMessage 返回 null, 路径可能无效: " + imagePath)
+                _onMessageSendFailed?.invoke("", -1, "图片消息创建失败")
                 return ""
             }
             console.log("IMBridge: 发送图片消息=>>> to=" + toUserId + ", path=" + imagePath)
@@ -282,12 +581,16 @@ class IMBridge private constructor() {
 
         @JvmStatic
         fun sendVideoMessage(toUserId: String, videoPath: String, videoType: Int, duration: Int, snapshotPath: String): String {
-            if (videoPath.isEmpty()) return ""
+            if (videoPath.isEmpty()) {
+                _onMessageSendFailed?.invoke("", -1, "视频路径为空")
+                return ""
+            }
             val realVideoPath = if (videoPath.startsWith("file://")) videoPath.substring(7) else videoPath
             // 验证视频文件存在
             val videoFile = java.io.File(realVideoPath)
             if (!videoFile.exists() || videoFile.length() == 0L) {
                 console.log("IMBridge: 视频文件不存在或为空, path=" + realVideoPath)
+                _onMessageSendFailed?.invoke("", -1, "视频文件不存在或为空")
                 return ""
             }
             var realSnapshotPath = if (snapshotPath.startsWith("file://")) snapshotPath.substring(7) else snapshotPath
@@ -376,7 +679,10 @@ class IMBridge private constructor() {
 
         @JvmStatic
         fun sendVoiceMessage(toUserId: String, voicePath: String, duration: Int): String {
-            if (voicePath.isEmpty()) return ""
+            if (voicePath.isEmpty()) {
+                _onMessageSendFailed?.invoke("", -1, "语音路径为空")
+                return ""
+            }
             val realPath = if (voicePath.startsWith("file://")) voicePath.substring(7) else voicePath
             val msg = V2TIMManager.getMessageManager().createSoundMessage(realPath, duration)
             console.log("IMBridge: 发送语音消息 to=" + toUserId + ", path=" + voicePath)
@@ -385,11 +691,14 @@ class IMBridge private constructor() {
 
         @JvmStatic
         fun sendCustomMessage(toUserId: String, data: String, desc: String, extension: String): String {
-            // TIM SDK createCustomMessage 期望 byte[]，UTS 编译器存在 ByteArray 类型映射问题。
-            // 改用 createTextMessage 添加自定义标记前缀来模拟自定义消息。
-            val tag = "[CUSTOM:" + desc + "]"
-            val content = tag + data
-            val msg = V2TIMManager.getMessageManager().createTextMessage(content)
+            val msg = V2TIMManager.getMessageManager().createCustomMessage(
+                data.toByteArray(Charsets.UTF_8),
+                desc,
+                extension.toByteArray(Charsets.UTF_8)
+            )
+            // 部分 SDK 版本不返回自定义元素字段，显式回填，确保本地缓存也不丢失。
+            msg?.customElem?.description = desc
+            msg?.customElem?.extension = extension.toByteArray(Charsets.UTF_8)
             console.log("IMBridge: 发送自定义消息 to=" + toUserId + ", desc=" + desc)
             return sendMessageInternal(msg, toUserId)
         }
@@ -401,7 +710,7 @@ class IMBridge private constructor() {
          * @param peerUserId 对方用户 ID
          * @param count 拉取条数
          * @param lastMsgId 上一页最后一条消息的 msgId，首次传空串
-         * @param onItem 逐条回调：(msgId, sender, type, text, extra, timestamp, isSelf)
+         * @param onItem 逐条回调：(msgId, sender, type, text, extra, extension, timestamp, isSelf)
          * @param onComplete 完成回调：(total, error)
          */
         @JvmStatic
@@ -409,7 +718,7 @@ class IMBridge private constructor() {
             peerUserId: String,
             count: Int,
             lastMsgId: String,
-            onItem: (String, String, Int, String, String, Long, Boolean) -> Unit,
+            onItem: (String, String, Int, String, String, String, Long, Boolean) -> Unit,
             onComplete: (Int, String) -> Unit
         ) {
             val mgr = manager
@@ -418,33 +727,41 @@ class IMBridge private constructor() {
 
             try {
                 // 找到 lastMsg 对象用于分页
-                val lastMsg = if (lastMsgId.isNotEmpty()) _messageCache[lastMsgId] else null
+                val lastMsg = if (lastMsgId.isNotEmpty()) resolveMessage(lastMsgId) else null
+                if (lastMsgId.isNotEmpty() && lastMsg == null) {
+                    onComplete(0, "未找到分页消息，请重新加载第一页")
+                    return
+                }
 
                 V2TIMManager.getMessageManager().getC2CHistoryMessageList(
                     peerUserId, count, lastMsg,
-                    object : V2TIMValueCallback<MutableList<V2TIMMessage?>> {
-                        override fun onSuccess(list: MutableList<V2TIMMessage?>?) {
+                    object : V2TIMValueCallback<MutableList<V2TIMMessage>> {
+                        override fun onSuccess(list: MutableList<V2TIMMessage>?) {
                             if (list == null || list.isEmpty()) {
                                 onComplete(0, "")
                                 return
                             }
                             var idx = 0
+                            val seen = mutableSetOf<String>()
                             for (msgObj in list) {
                                 val msg = msgObj ?: continue
                                 cacheMessage(msg)
                                 val msgId = msg.msgID ?: ""
+                                if (msgId.isNotEmpty() && !seen.add(msgId)) continue
                                 val sender = msg.sender ?: ""
                                 val type = getMessageType(msg)
                                 val text = getMessageText(msg)
                                 val extra = getMessageExtra(msg)
+                                val extension = getMessageExtension(msg)
                                 val ts = msg.timestamp
                                 val isSelf = (sender == _currentUserId)
-                                onItem(msgId, sender, type, text, extra, ts, isSelf)
+                                onItem(msgId, sender, type, text, extra, extension, ts, isSelf)
                                 idx++
                             }
                             // 更新分页游标
                             val last = list[list.size - 1] ?: return
                             _lastMsgForPagination[peerUserId] = last
+                            updateConversationFromMessage(list[0], false)
                             console.log("IMBridge: getC2CMessageList 返回 " + idx + " 条")
                             onComplete(idx, "")
                         }
@@ -461,44 +778,47 @@ class IMBridge private constructor() {
             }
         }
 
-        /**
-         * 从本地缓存中获取消息列表（用于快速展示已有数据）
-         */
+        /** 从 TIM 本地持久化存储读取最近消息，按时间升序返回。 */
         @JvmStatic
         fun loadMessages(
             peerUserId: String,
             count: Int,
-            onItem: (String, String, Int, String, String, Long, Boolean) -> Unit,
+            onItem: (String, String, Int, String, String, String, Long, Boolean) -> Unit,
             onComplete: (Int, String) -> Unit
         ) {
             val mgr = manager
             if (mgr == null) { onComplete(0, "未初始化"); return }
             if (!_isLoggedIn) { onComplete(0, "未登录"); return }
+            if (peerUserId.isEmpty() || count <= 0) { onComplete(0, "参数错误"); return }
             try {
-                val matched = mutableListOf<V2TIMMessage>()
-                for (m in _localMessages) {
-                    val sender = m.sender ?: ""
-                    val receiver = m.groupID ?: ""
-                    val isPeerMsg = (sender == peerUserId) ||
-                        (sender == _currentUserId && receiver == peerUserId)
-                    if (isPeerMsg) matched.add(m)
-                }
-                val result = if (matched.size > count) {
-                    matched.subList(matched.size - count, matched.size)
-                } else matched
+                V2TIMManager.getMessageManager().getC2CHistoryMessageList(
+                    peerUserId, count, null,
+                    object : V2TIMValueCallback<MutableList<V2TIMMessage>> {
+                        override fun onSuccess(list: MutableList<V2TIMMessage>?) {
+                            val source = list ?: mutableListOf()
+                            val seen = mutableSetOf<String>()
+                            val result = source.filter { message ->
+                                val id = message.msgID
+                                id != null && id.isNotEmpty() && seen.add(id)
+                            }.sortedBy { it.timestamp }
+                            for (msg in result) {
+                                cacheMessage(msg)
+                                val cached = toCachedMessage(msg)
+                                onItem(
+                                    cached.msgId, cached.sender, cached.type, cached.text,
+                                    cached.extra, cached.extension, cached.timestamp, cached.isSelf
+                                )
+                            }
+                            val newest = result.lastOrNull()
+                            if (newest != null) updateConversationFromMessage(newest, false)
+                            console.log("IMBridge: loadMessages 返回本地消息 " + result.size + " 条")
+                            onComplete(result.size, "")
+                        }
 
-                for (m in result) {
-                    val msgId = m.msgID ?: ""
-                    val sender = m.sender ?: ""
-                    val type = getMessageType(m)
-                    val text = getMessageText(m)
-                    val extra = getMessageExtra(m)
-                    val ts = m.timestamp
-                    val isSelf = (sender == _currentUserId)
-                    onItem(msgId, sender, type, text, extra, ts, isSelf)
-                }
-                console.log("IMBridge: loadMessages 返回本地消息 " + result.size + " 条")
-                onComplete(result.size, "")
+                        override fun onError(code: Int, desc: String?) {
+                            onComplete(0, desc ?: "未知错误")
+                        }
+                    })
             } catch (e: Exception) {
                 console.log("IMBridge: loadMessages 异常 - " + e.message)
                 onComplete(0, e.message ?: "未知异常")
@@ -509,12 +829,16 @@ class IMBridge private constructor() {
 
         @JvmStatic
         fun deleteMessage(msgId: String): Boolean {
-            val msg = _messageCache[msgId] ?: return false
+            val msg = resolveMessage(msgId) ?: return false
             V2TIMManager.getMessageManager().deleteMessageFromLocalStorage(msg, object : V2TIMCallback {
                 override fun onSuccess() {
                     console.log("IMBridge: 消息删除成功 msgId=" + msgId)
+                    val realId = msg.msgID ?: msgId
                     _messageCache.remove(msgId)
-                    _localMessages.removeAll { it.msgID == msgId }
+                    _messageCache.remove(realId)
+                    _localMessages.removeAll { it.msgID == msgId || it.msgID == realId }
+                    val aliases = _messageIdAliases.filterValues { it == realId || it == msgId }.keys.toList()
+                    for (alias in aliases) _messageIdAliases.remove(alias)
                 }
                 override fun onError(code: Int, desc: String?) {
                     console.log("IMBridge: 消息删除失败 code=" + code)
@@ -525,7 +849,7 @@ class IMBridge private constructor() {
 
         @JvmStatic
         fun revokeMessage(msgId: String): Boolean {
-            val msg = _messageCache[msgId] ?: return false
+            val msg = resolveMessage(msgId) ?: return false
             V2TIMManager.getMessageManager().revokeMessage(msg, object : V2TIMCallback {
                 override fun onSuccess() {
                     console.log("IMBridge: 消息撤回成功 msgId=" + msgId)
@@ -544,7 +868,15 @@ class IMBridge private constructor() {
         fun markC2CMessageAsRead(userId: String): Boolean {
             val mgr = manager ?: return false
             V2TIMManager.getMessageManager().markC2CMessageAsRead(userId, object : V2TIMCallback {
-                override fun onSuccess() { console.log("IMBridge: 单聊已读标记成功 userId=" + userId) }
+                override fun onSuccess() {
+                    console.log("IMBridge: 单聊已读标记成功 userId=" + userId)
+                    val record = _conversations[userId]
+                    if (record != null) {
+                        record.unreadCount = 0
+                        persistConversations()
+                        emitConversation(record)
+                    }
+                }
                 override fun onError(code: Int, desc: String?) { console.log("IMBridge: 单聊已读标记失败 code=" + code) }
             })
             return true
@@ -564,7 +896,7 @@ class IMBridge private constructor() {
         @JvmStatic
         fun sendMessageReadReceipts(msgIds: String): Boolean {
             val ids = msgIds.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            val msgs = ids.mapNotNull { _messageCache[it] }
+            val msgs = ids.mapNotNull { resolveMessage(it) }
             if (msgs.isEmpty()) return false
             V2TIMManager.getMessageManager().sendMessageReadReceipts(msgs, object : V2TIMCallback {
                 override fun onSuccess() { console.log("IMBridge: 已读回执发送成功") }
@@ -573,27 +905,109 @@ class IMBridge private constructor() {
             return true
         }
 
+        // ========== C2C 会话索引 ==========
+
+        @JvmStatic
+        fun getC2CConversationList(
+            onItem: (String, String, String, String, String, Int, String, String, String, Long, Boolean, Int) -> Unit,
+            onComplete: (String) -> Unit
+        ) {
+            val mgr = manager
+            if (mgr == null) { onComplete("未初始化"); return }
+            if (!_isLoggedIn) { onComplete("未登录"); return }
+            val filter = V2TIMConversationListFilter()
+            filter.conversationType = V2TIMConversation.V2TIM_C2C
+            fun returnStored(error: String) {
+                val records = _conversations.values.sortedByDescending { it.lastMessageTime }
+                for (record in records) dispatchConversation(record, onItem)
+                onComplete(error)
+            }
+            fun loadPage(nextSeq: Long) {
+                V2TIMManager.getConversationManager().getConversationListByFilter(
+                    filter, nextSeq, 100,
+                    object : V2TIMValueCallback<V2TIMConversationResult> {
+                        override fun onSuccess(result: V2TIMConversationResult?) {
+                            val list = result?.conversationList ?: mutableListOf()
+                            for (conversation in list) updateConversation(conversation)
+                            if (result != null && !result.isFinished) {
+                                loadPage(result.nextSeq)
+                            } else {
+                                returnStored("")
+                            }
+                        }
+
+                        override fun onError(code: Int, desc: String?) {
+                            returnStored(desc ?: "获取会话列表失败")
+                        }
+                    })
+            }
+            try {
+                loadPage(0L)
+            } catch (e: Exception) {
+                returnStored(e.message ?: "获取会话列表异常")
+            }
+        }
+
+        @JvmStatic
+        fun updateC2CConversationProfile(conversationId: String, avatar: String, nickname: String): Boolean {
+            if (!_isLoggedIn || conversationId.isEmpty()) return false
+            val previous = _conversations[conversationId]
+            val record = previous ?: ConversationRecord(conversationId, "", "", null, 0L, 0)
+            record.avatar = avatar
+            record.nickname = nickname
+            record.hasCustomAvatar = true
+            record.hasCustomNickname = true
+            _conversations[conversationId] = record
+            persistConversations()
+            emitConversation(record)
+            return true
+        }
+
+        @JvmStatic
+        fun deleteC2CConversation(conversationId: String): Boolean {
+            val mgr = manager ?: return false
+            if (!_isLoggedIn || conversationId.isEmpty()) return false
+            return try {
+                val sdkConversationId = if (conversationId.startsWith("C2C")) conversationId else "C2C$conversationId"
+                V2TIMManager.getConversationManager().deleteConversation(sdkConversationId, object : V2TIMCallback {
+                    override fun onSuccess() {
+                        if (_conversations.remove(conversationId) != null) {
+                            persistConversations()
+                            _onC2CConversationRemoved?.invoke(conversationId)
+                        }
+                    }
+                    override fun onError(code: Int, desc: String?) {
+                        console.log("IMBridge: 删除会话失败 conversationId=" + conversationId + ", code=" + code)
+                    }
+                })
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+
         // ========== SDK 监听器注册 ==========
 
         private fun registerListeners(mgr: V2TIMManager) {
             // 消息监听
-            val msgListener = object : V2TIMAdvancedMsgListener() {
+            advancedMsgListener = object : V2TIMAdvancedMsgListener() {
                 override fun onRecvNewMessage(msg: V2TIMMessage) {
                     val msgId = msg.msgID ?: ""
                     val sender = msg.sender ?: ""
                     val type = getMessageType(msg)
-                    val text = getMessageText(msg)
-                    val extra = getMessageExtra(msg)
-                    val ts = msg.timestamp
-                    val isSelf = (sender == _currentUserId)
                     console.log("IMBridge: 收到消息 msgId=" + msgId + ", from=" + sender + ", type=" + type)
                     cacheMessage(msg)
-                    _onMessageReceived?.invoke(msgId, sender, type, text, extra, ts, isSelf)
+                    updateConversationFromMessage(msg, true)
+                    emitMessage(msg)
                 }
 
                 override fun onRecvMessageRevoked(msgID: String?) {
                     val id = msgID ?: return
                     console.log("IMBridge: 消息被撤回 msgId=" + id)
+                    val realId = _messageIdAliases[id] ?: id
+                    _messageCache.remove(id)
+                    _messageCache.remove(realId)
+                    _localMessages.removeAll { it.msgID == id || it.msgID == realId }
                     _onMessageRevoked?.invoke(id)
                 }
 
@@ -601,11 +1015,12 @@ class IMBridge private constructor() {
                     console.log("IMBridge: 收到单聊已读回执 count=" + (receiptList?.size ?: 0))
                 }
             }
-            V2TIMManager.getMessageManager().addAdvancedMsgListener(msgListener)
+            val messageListener = advancedMsgListener
+            if (messageListener != null) V2TIMManager.getMessageManager().addAdvancedMsgListener(messageListener)
             console.log("IMBridge: 消息监听器已注册")
 
             // 连接状态监听
-            val simpleListener = object : V2TIMSDKListener() {
+            sdkListener = object : V2TIMSDKListener() {
                 override fun onConnecting() { _onConnecting?.invoke() }
                 override fun onConnectSuccess() { _onConnectSuccess?.invoke() }
                 override fun onConnectFailed(code: Int, error: String?) {
@@ -622,8 +1037,33 @@ class IMBridge private constructor() {
                     _onUserSigExpired?.invoke()
                 }
             }
-            mgr.addIMSDKListener(simpleListener)
+            val connectionListener = sdkListener
+            if (connectionListener != null) mgr.addIMSDKListener(connectionListener)
             console.log("IMBridge: 连接状态监听器已注册")
+
+            conversationListener = object : V2TIMConversationListener() {
+                override fun onNewConversation(conversationList: MutableList<V2TIMConversation>?) {
+                    val list = conversationList ?: return
+                    for (conversation in list) updateConversation(conversation)
+                }
+
+                override fun onConversationChanged(conversationList: MutableList<V2TIMConversation>?) {
+                    val list = conversationList ?: return
+                    for (conversation in list) updateConversation(conversation)
+                }
+
+                override fun onConversationDeleted(conversationIdList: MutableList<String>?) {
+                    val list = conversationIdList ?: return
+                    for (id in list) {
+                        _conversations.remove(id)
+                        _onC2CConversationRemoved?.invoke(id)
+                    }
+                    persistConversations()
+                }
+            }
+            val changedListener = conversationListener
+            if (changedListener != null) V2TIMManager.getConversationManager().addConversationListener(changedListener)
+            console.log("IMBridge: 会话监听器已注册")
         }
 
         // ========== 视频播放 ==========
@@ -651,9 +1091,26 @@ class IMBridge private constructor() {
         @JvmStatic
         fun destroy() {
             val mgr = manager
+            persistConversations()
             if (mgr != null) {
                 try { mgr.logout(null) } catch (_: Exception) {}
+                val messageListener = advancedMsgListener
+                if (messageListener != null) {
+                    try { V2TIMManager.getMessageManager().removeAdvancedMsgListener(messageListener) } catch (_: Exception) {}
+                }
+                val connectionListener = sdkListener
+                if (connectionListener != null) {
+                    try { mgr.removeIMSDKListener(connectionListener) } catch (_: Exception) {}
+                }
+                val changedListener = conversationListener
+                if (changedListener != null) {
+                    try { V2TIMManager.getConversationManager().removeConversationListener(changedListener) } catch (_: Exception) {}
+                }
+                try { mgr.unInitSDK() } catch (_: Exception) {}
             }
+            advancedMsgListener = null
+            sdkListener = null
+            conversationListener = null
             _onKickedOffline = null
             _onUserSigExpired = null
             _onConnecting = null
@@ -664,12 +1121,16 @@ class IMBridge private constructor() {
             _onLoginSuccess = null
             _onLoginFailed = null
             _onLogoutSuccess = null
+            _onMessageSendSuccess = null
+            _onMessageSendFailed = null
+            _onC2CConversationChanged = null
+            _onC2CConversationRemoved = null
             _isLoggedIn = false
             _currentUserId = ""
+            _lastVideoSnapshotPath = ""
             manager = null
-            _localMessages.clear()
-            _messageCache.clear()
-            _lastMsgForPagination.clear()
+            _context = null
+            clearAccountState()
             console.log("IMBridge: 资源已释放")
         }
     }

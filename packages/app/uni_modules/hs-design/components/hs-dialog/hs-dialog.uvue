@@ -4,70 +4,102 @@
 			<slot></slot>
 		</view>
 		<page-container
-			:show="modelValue"
+			:show="visible"
 			:position="currentPosition"
 			:round="props.round"
 			:overlay="props.overlay"
 			:overlay-style="mergedOverlayStyle"
-			:custom-style="customStyle"
+			:custom-style="_customStyle"
 			:duration="props.duration"
 			:z-index="props.zIndex"
 			:close-on-slide-down="props.closeOnSlideDown"
+			@afterleave="onAfterLeave"
 			@clickoverlay="onClickOverlay"
 		>
 			<!-- 弹层内容挂全量全局令牌：page-container 弹出层脱离根子树（变量继承断），插槽内容又是页面级原子类（消费 --hs-* 全局令牌），故必须挂全量 themeStyle 而非组件级变量 -->
-			<view :style="themeStore.themeStyle">
+			<view :style="themeStyle">
 				<slot name="content"></slot>
 			</view>
 		</page-container>
 	</view>
 </template>
 
-<script setup>
-import { useThemeStore } from '../../store/theme.uts'
+<script setup lang="ts">
+import { useThemeStore } from "../../store/theme.uts";
 
-const themeStore = useThemeStore()
+const themeStore = useThemeStore();
 
+/** 弹窗组件属性 */
 type Props = {
-	// v-model 双向绑定显隐
-	modelValue ?: boolean
-	// 弹出位置：top / bottom / left / right / center
-	position ?: string
-	// 是否显示圆角
-	round ?: boolean
-	// 是否显示遮罩
-	overlay ?: boolean
-	// 点击遮罩是否关闭（默认关闭，按使用方场景自行开关）
-	closeOnClickOverlay ?: boolean
-	// 下滑一段距离后是否关闭（仅 bottom 场景生效）
-	closeOnSlideDown ?: boolean
-	// 自定义遮罩样式
-	overlayStyle ?: string
-	// 自定义弹出层样式
-	customStyle ?: string
-	// 动画时长（毫秒）
-	duration ?: number
-	// z-index 层级
-	zIndex ?: number
-}
+	/** 是否显示弹窗，支持 v-model 双向绑定 */
+	modelValue?: boolean;
+	/** 弹出位置：top、bottom、left、right 或 center */
+	position?: string;
+	/** 是否显示圆角 */
+	round?: boolean;
+	/** 是否显示遮罩 */
+	overlay?: boolean;
+	/** 点击遮罩是否关闭弹窗 */
+	closeOnClickOverlay?: boolean;
+	/** 下滑一段距离后是否关闭弹窗，仅底部弹出场景生效 */
+	closeOnSlideDown?: boolean;
+	/** 自定义遮罩样式 */
+	overlayStyle?: string;
+	/** 自定义弹出层样式 */
+	customStyle?: string;
+	/** 动画时长，单位为毫秒 */
+	duration?: number;
+	/** 弹窗层级 */
+	zIndex?: number;
+};
 
 const props = withDefaults(defineProps<Props>(), {
 	modelValue: false,
-	position: 'bottom',
+	position: "bottom",
 	round: false,
 	overlay: true,
 	closeOnClickOverlay: false,
 	closeOnSlideDown: false,
-	overlayStyle: '',
-	customStyle: '',
+	overlayStyle: "",
+	customStyle: "",
 	duration: 300,
 	zIndex: 100
-})
+});
 
 const emit = defineEmits<{
-	(e: 'update:modelValue', value: boolean): void
-}>()
-const currentPosition = ref<string>(props.position)
+	(e: "update:modelValue", value: boolean): void;
+}>();
+const currentPosition = ref<string>(props.position);
+const visible = ref(false);
+const _customStyle = computed(() => {
+	let _style = props.customStyle + "background-color:transparent;";
+	if (props.position === "center") {
+		return _style + "align-items:center;justify-content:center;";
+	}
+	return _style;
+});
+const themeStyle = computed(() => {
+	const _style = themeStore.themeStyle + "background-color:var(--hs-white);";
+	if (props.position === "center") {
+		return _style + "border-radius:20rpx;padding:30rpx;width:80%;align-items:center;justify-content:center;";
+	}
+	return _style;
+});
+
+watch(
+	() => props.modelValue,
+	(value: boolean) => {
+		visible.value = value;
+	},
+	{ immediate: true }
+);
+
+watch(
+	() => props.position,
+	(value: string) => {
+		currentPosition.value = value;
+	}
+);
 
 /**
  * closeOnClickOverlay 必须转成 overlay-style 的 pointer-events，不能只靠 @clickoverlay 里判开关：
@@ -76,44 +108,55 @@ const currentPosition = ref<string>(props.position)
  * 官方唯一开关见 component/page-container.md Tips：“overlay-style 设置 pointer-events: none 可以实现点击遮罩层不关闭弹窗”。
  * 代价：遮罩不吃事件后，点它会**穿透到下层页面**（官方 demo 就叫“蒙层穿透”）。
  */
-const mergedOverlayStyle = computed<string>(() : string => {
+const mergedOverlayStyle = computed<string>((): string => {
 	if (props.closeOnClickOverlay) {
-		return props.overlayStyle
+		return props.overlayStyle;
 	}
-	return props.overlayStyle.length > 0 ? `${props.overlayStyle};pointer-events: none` : 'pointer-events: none'
-})
+	return props.overlayStyle.length > 0 ? `${props.overlayStyle};pointer-events: none` : "pointer-events: none";
+});
 
-
+/** 命令式打开弹窗时的配置 */
 type DialogConfig = {
-	position ?: string
-}
+	/** 弹出位置：top、bottom、left、right 或 center */
+	position?: string;
+};
 
 /**
  * 命令式打开弹窗
  * 支持通过 config 覆盖位置等配置，如 open({ position: 'center' })
  */
-const open = (config ?: DialogConfig) => {
+const open = (config?: DialogConfig) => {
 	if (config?.position) {
-		currentPosition.value = config.position!
+		currentPosition.value = config.position!;
 	}
-	emit('update:modelValue', true)
-}
+	visible.value = true;
+	emit("update:modelValue", true);
+};
 
 /**
  * 命令式关闭弹窗（触发离开动画）
  */
 const close = () => {
-	emit('update:modelValue', false)
-}
+	visible.value = false;
+	emit("update:modelValue", false);
+};
+
+// 下滑关闭由 page-container 内部完成，离开后同步组件的命令式状态。
+const onAfterLeave = () => {
+	if (visible.value) {
+		visible.value = false;
+		emit("update:modelValue", false);
+	}
+};
 
 // closeOnClickOverlay=true 时遮罩正常接收点击，由这里主动关闭；
 // 为 false 时遮罩已 pointer-events: none，本回调根本不会触发。
 const onClickOverlay = (_e: UniPointerEvent) => {
 	if (props.closeOnClickOverlay) {
-		close()
+		close();
 	}
-}
+};
 
 // 暴露命令式实例方法，页面可通过 ref 拿到后直接调用
-defineExpose({ open, close })
+defineExpose({ open, close });
 </script>

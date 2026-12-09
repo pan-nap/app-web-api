@@ -8,45 +8,76 @@
 /**
  * 消息类型常量
  */
-export const MessageType = {
-	Text: 0,
-	Image: 1,
-	Video: 2,
-	Voice: 3,
-	Custom: 4
-};
+export class MessageType {
+	static Text: number = 0;
+	static Image: number = 1;
+	static Video: number = 2;
+	static Voice: number = 3;
+	static Custom: number = 4;
+}
 
 /** 登录配置 */
 export type IMLoginConfig = {
+	/** 腾讯云 IM 应用标识 */
 	sdkAppId: number;
+	/** 登录用户标识 */
 	userId: string;
+	/** 登录用户签名 */
 	userSig: string;
 };
 
 /** 聊天消息 */
 export type ChatMessage = {
+	/** 消息标识 */
 	msgId: string;
+	/** 发送者用户标识 */
 	sender: string;
+	/** 消息类型 */
 	type: number;
+	/** 文本内容或消息摘要 */
 	text: string;
+	/** 图片、语音、视频路径或自定义数据 */
 	extra: string;
+	/** 消息扩展数据 */
+	extension?: string;
+	/** 消息时间戳 */
 	timestamp: number;
+	/** 是否由当前用户发送 */
 	isSelf: boolean;
+};
+
+/** C2C 会话 */
+export type C2CConversation = {
+	/** 会话标识，C2C 场景为对方用户标识 */
+	conversationId: string;
+	/** 会话头像 */
+	avatar: string;
+	/** 会话昵称 */
+	nickname: string;
+	/** 最近一条消息 */
+	lastMessage: ChatMessage;
+	/** 最近消息时间戳 */
+	lastMessageTime: number;
+	/** 未读消息数 */
+	unreadCount: number;
 };
 
 /** 消息列表结果 */
 export type IMMessageListResult = {
+	/** 当前页消息列表 */
 	messages: ChatMessage[];
+	/** 消息总数或服务端返回的总量 */
 	total: number;
+	/** 错误信息，成功时为空字符串 */
 	error: string;
 };
 
 /** 连接状态常量 */
-export const IMStatusConst = {
-	Disconnected: 0,
-	Connecting: 1,
-	Connected: 2
-};
+export class IMStatusConst {
+	static Disconnected: number = 0;
+	static Connecting: number = 1;
+	static Connected: number = 2;
+}
 
 /** IM 服务类 */
 export class IMService {
@@ -58,6 +89,36 @@ export class IMService {
 	static onMessageRevoked(callback: (msgId: string) => void): void;
 	/** 监听错误 */
 	static onError(callback: (code: number, msg: string) => void): void;
+	/** 监听发送成功（临时 ID 与真实 ID） */
+	static onMessageSendSuccess(callback: (tempMsgId: string, realMsgId: string) => void): void;
+	/** 监听发送失败 */
+	static onMessageSendFailed(callback: (tempMsgId: string, code: number, msg: string) => void): void;
+	/** 监听 C2C 会话变化 */
+	static onC2CConversationChanged(callback: (conversation: C2CConversation) => void): void;
+	/** 监听 C2C 会话删除 */
+	static onC2CConversationRemoved(callback: (conversationId: string) => void): void;
+	/** 获取 C2C 会话列表 */
+	static getC2CConversationList(callback: (conversations: Array<C2CConversation>, error: string) => void): void;
+	/** 更新 C2C 会话头像和昵称 */
+	static updateC2CConversationProfile(conversationId: string, avatar: string, nickname: string): boolean;
+	/** 删除 C2C 会话 */
+	static deleteC2CConversation(conversationId: string): boolean;
+	/** 取消登录状态监听 */
+	static offLoginStatusChange(): void;
+	/** 取消新消息监听 */
+	static offMessageReceived(): void;
+	/** 取消撤回监听 */
+	static offMessageRevoked(): void;
+	/** 取消错误监听 */
+	static offError(): void;
+	/** 取消发送成功监听 */
+	static offMessageSendSuccess(): void;
+	/** 取消发送失败监听 */
+	static offMessageSendFailed(): void;
+	/** 取消会话变化监听 */
+	static offC2CConversationChanged(): void;
+	/** 取消会话删除监听 */
+	static offC2CConversationRemoved(): void;
 	/** 登录 IM */
 	static login(config: IMLoginConfig): void;
 	/** 登出 IM */
@@ -68,6 +129,8 @@ export class IMService {
 	static sendImageMessage(toUserId: string, imagePath: string): string;
 	/** 发送视频消息 */
 	static sendVideoMessage(toUserId: string, videoPath: string, videoType: number, duration: number, snapshotPath: string): string;
+	/** 获取最近一次视频消息封面路径（Android） */
+	static getLastVideoSnapshotPath(): string;
 	/** 发送语音消息 */
 	static sendVoiceMessage(toUserId: string, voicePath: string, duration: number): string;
 	/** 发送自定义消息 */

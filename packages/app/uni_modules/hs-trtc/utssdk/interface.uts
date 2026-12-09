@@ -7,33 +7,41 @@
 
 /** TRTC 音视频配置 */
 export type TrtcConfig = {
+	/** 腾讯云 TRTC 应用标识 */
 	sdkAppId: number;
+	/** 进房用户标识 */
 	userId: string;
+	/** 进房用户签名 */
 	userSig: string;
+	/** 音视频房间标识 */
 	roomId: number;
 };
 
 /** 通话状态常量 */
-export const CallStatusConst = {
-	Idle: 0,
-	Connecting: 1,
-	Connected: 2,
-	Disconnected: 3
-};
+export class CallStatusConst {
+	static Idle: number = 0;
+	static Connecting: number = 1;
+	static Connected: number = 2;
+	static Disconnected: number = 3;
+}
 
 /** 通话状态 */
 export type CallStatus = number;
 
 /** 远端用户信息 */
 export type RemoteUserInfo = {
+	/** 远端用户标识 */
 	userId: string;
+	/** 是否已发布视频流 */
 	hasVideo: boolean;
+	/** 是否已发布音频流 */
 	hasAudio: boolean;
 };
 
 /** 视频视图标识 */
 export type VideoViewTag = {
-	type: "local" | "remote";
+	/** 视频视图用途，如 local 或 remote */
+	type: string;
 };
 
 /** TRTC 服务类 */
@@ -50,11 +58,13 @@ export class TrtcService {
 	static onError(callback: (code: number, msg: string) => void): void;
 	/** 进入房间 */
 	static enterRoom(config: TrtcConfig): void;
-	/** 离开房间 */
+	/** 离开房间（异步等待 onExitRoom 完成后释放，释放后会清空已注册回调） */
 	static leaveRoom(): void;
-	/** 切换本地摄像头 */
+	/** 开启或关闭本地视频 */
 	static switchCamera(enable: boolean): void;
-	/** 切换本地麦克风 */
+	/** 切换前后摄像头 */
+	static toggleCamera(): void;
+	/** 开启或取消本地麦克风静音（静音不停止采集） */
 	static switchMicrophone(enable: boolean): void;
 	/** 获取当前连接状态 */
 	static getCurrentStatus(): CallStatus;
@@ -62,10 +72,10 @@ export class TrtcService {
 	static isLocalCameraOn(): boolean;
 	/** 本地麦克风是否开启 */
 	static isLocalMicOn(): boolean;
-	/** 设置本地视频渲染容器（原生 any，供插件内部使用） */
-	static setLocalVideoView(tv: any | null): void;
-	/** 设置远端视频渲染容器（原生 any，供插件内部使用） */
-	static setRemoteVideoView(userId: string, tv: any | null): void;
+	/** 设置本地视频渲染容器（Android ViewGroup） */
+	static setLocalVideoView(tv: android.view.ViewGroup | null): void;
+	/** 设置远端视频渲染容器（Android ViewGroup） */
+	static setRemoteVideoView(userId: string, tv: android.view.ViewGroup | null): void;
 	/** 从 UniElement 提取原生视图并设置为本地视频渲染容器（供 uvue 页面调用） */
 	static setLocalVideoElement(el: UniElement | null): void;
 	/** 从 UniElement 提取原生视图并设置为远端视频渲染容器（供 uvue 页面调用） */

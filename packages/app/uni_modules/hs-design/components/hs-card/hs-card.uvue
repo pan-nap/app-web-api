@@ -1,9 +1,12 @@
 <template>
-	<view class="hs-card" :style="rootStyle">
+	<view
+		class="hs-card"
+		:style="rootStyle"
+	>
 		<slot></slot>
 	</view>
 </template>
-<script setup>
+<script setup lang="ts">
 import { hsTheme, hsDarkTheme } from "../../theme.js";
 import { useThemeStore } from "../../store/theme.uts";
 

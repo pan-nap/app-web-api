@@ -1,8 +1,8 @@
 {
 	"id": "hs-im",
 	"displayName": "hs-im",
-	"version": "1.0.0",
-	"description": "腾讯 IM 即时通信 UTS 插件（基于 TIM SDK Android，支持登录/登出、C2C 文本消息收发）",
+	"version": "1.1.0",
+	"description": "腾讯 IM 即时通信 UTS 插件（Android 支持登录/登出、C2C 消息、发送状态、历史消息和会话列表）",
 	"keywords": [
 		"im",
 		"chat",
@@ -43,7 +43,7 @@
 				"uni-app-x": {
 					"app": {
 						"android": {
-							"extVersion": "1.0.0",
+							"extVersion": "1.1.0",
 							"minVersion": "24"
 						},
 						"harmony": "-",

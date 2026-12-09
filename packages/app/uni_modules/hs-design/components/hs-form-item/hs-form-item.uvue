@@ -1,141 +1,175 @@
 <template>
-	<view class="hs-form-item" :style="rootStyle">
-		<text v-if="label" class="hs-form-item__label">{{ label }}</text>
+	<view
+		class="hs-form-item"
+		:style="rootStyle"
+	>
+		<text
+			v-if="label"
+			class="hs-form-item__label"
+		>
+			{{ label }}
+		</text>
 		<view class="hs-form-item__field">
 			<view class="hs-form-item__slot">
 				<slot></slot>
 			</view>
-			<text v-if="errMsg" class="hs-form-item__error">{{ errMsg }}</text>
+			<text
+				v-if="errMsg"
+				class="hs-form-item__error"
+			>
+				{{ errMsg }}
+			</text>
 		</view>
 	</view>
 </template>
 
-<script setup>
-import { hsTheme, hsDarkTheme } from '../../theme.js'
-import { useThemeStore } from '../../store/theme.uts'
-import type { FormContext, FormItemContext, FormRule, ItemCtx } from '../../types/form.uts'
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+import type { FormContext, FormItemContext, FormRule, ItemCtx } from "../../types/form.uts";
 
-const themeStore = useThemeStore()
+const themeStore = useThemeStore();
 
 // 参考 hs-button：根节点只定义表单项自身需要的组件级变量（label/错误文案色），值从色板按亮/暗取字面量
 const rootStyle = computed(() => {
-	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
 	return {
-		'--hs-form-item-label-color': palette['--hs-text-main'],
-		'--hs-form-item-error-color': palette['--hs-error']
-	}
-})
+		"--hs-form-item-label-color": palette["--hs-text-main"],
+		"--hs-form-item-error-color": palette["--hs-error"]
+	};
+});
 
+/** 表单项组件属性 */
 type Props = {
-  label?: string
-  prop?: string
-}
+	/** 表单项标签文字 */
+	label?: string;
+	/** 表单项绑定字段名，用于读取数据和校验规则 */
+	prop?: string;
+};
 
-const props = defineProps<Props>()
+const props = defineProps<Props>();
 
-const injectedForm = inject<FormContext | null>('hsForm', null)
-const errMsg = ref('')
+const injectedForm = inject<FormContext | null>("hsForm", null);
+const errMsg = ref("");
 
 const getPropKey = (): string => {
-  return props.prop ?? ''
-}
+	return props.prop ?? "";
+};
 
 const getFormValue = (prop: string): any => {
-  const form = injectedForm
-  if (form == null) {
-    return null
-  }
-  return form.getValue(prop)
-}
+	const form = injectedForm;
+	if (form == null) {
+		return null;
+	}
+	return form.getValue(prop);
+};
 
 const getRuleList = (): FormRule[] => {
-  const propKey = getPropKey()
-  const form = injectedForm
-  if (propKey.length == 0 || form == null) {
-    return []
-  }
-  const ruleList = form.getRules()[propKey]
-  return ruleList != null ? ruleList : []
-}
+	const propKey = getPropKey();
+	const form = injectedForm;
+	if (propKey.length == 0 || form == null) {
+		return [];
+	}
+	const ruleList = form.getRules()[propKey];
+	return ruleList != null ? ruleList : [];
+};
 
-// 严格比较：数字 0、布尔 false 都不是空值，避免 required 误判
+// 严格比较：数字 0、布尔 false 不是空值；空数组也不应通过必填校验。
 const isEmptyValue = (value: any): boolean => {
-  return value === '' || value == null
-}
+	return value === "" || value == null || (Array.isArray(value) && value.length == 0);
+};
 
 // 单项校验逻辑
 const validate = (): boolean => {
-  errMsg.value = ''
-  const propKey = getPropKey()
-  if (propKey.length == 0) {
-    return true
-  }
+	errMsg.value = "";
+	const propKey = getPropKey();
+	if (propKey.length == 0) {
+		return true;
+	}
 
-  const val = getFormValue(propKey)
-  const ruleList = getRuleList()
-  if (ruleList.length == 0) {
-    return true
-  }
+	const val = getFormValue(propKey);
+	const ruleList = getRuleList();
+	if (ruleList.length == 0) {
+		return true;
+	}
 
-  for (const rule of ruleList) {
-    // 必填
-    if (rule.required == true) {
-      if (isEmptyValue(val)) {
-        errMsg.value = rule.message
-        return false
-      }
-    }
-    // 正则：先把值转成字符串，null/undefined 当空串处理
-    if (rule.pattern != null) {
-      const text = val == null ? '' : `${val}`
-      if (!rule.pattern.test(text)) {
-        errMsg.value = rule.message
-        return false
-      }
-    }
-    // 自定义校验函数
-    if (rule.validator != null) {
-      if (!rule.validator(val)) {
-        errMsg.value = rule.message
-        return false
-      }
-    }
-  }
-  return true
-}
+	for (const rule of ruleList) {
+		// 必填
+		if (rule.required == true) {
+			if (isEmptyValue(val)) {
+				errMsg.value = rule.message;
+				return false;
+			}
+		}
+		// 正则：先把值转成字符串，null/undefined 当空串处理
+		if (rule.pattern != null) {
+			const text = val == null ? "" : `${val}`;
+			// 全局/粘滞正则会保留 lastIndex，每次校验前重置，避免结果依赖调用顺序。
+			rule.pattern.lastIndex = 0;
+			if (!rule.pattern.test(text)) {
+				errMsg.value = rule.message;
+				return false;
+			}
+		}
+		// 自定义校验函数
+		if (rule.validator != null) {
+			if (!rule.validator(val)) {
+				errMsg.value = rule.message;
+				return false;
+			}
+		}
+	}
+	return true;
+};
 
 // 清除错误
 const clearError = () => {
-  errMsg.value = ''
-}
+	errMsg.value = "";
+};
 
-// 注册进父表单
-const propKey = getPropKey()
-const form = injectedForm
-if (form != null && propKey.length > 0) {
-  const ctx: ItemCtx = {
-    prop: propKey,
-    validate,
-    clearError
-  }
-  form.registerItem(ctx)
-}
+// 注册进父表单；prop 动态变化时先注销旧字段，再注册新字段。
+const register = () => {
+	const form = injectedForm;
+	const propKey = getPropKey();
+	if (form != null && propKey.length > 0) {
+		const ctx: ItemCtx = {
+			prop: propKey,
+			validate,
+			clearError
+		};
+		form.registerItem(ctx);
+	}
+};
+
+const unregister = (prop: string) => {
+	const form = injectedForm;
+	if (form != null) {
+		form.unRegisterItem(prop);
+	}
+};
+
+register();
+watch(
+	() => props.prop,
+	(next?: string, previous?: string) => {
+		unregister(previous ?? "");
+		register();
+		clearError();
+	}
+);
 
 // 卸载注销
 // ⚠️ 以后若表单被放进 list-view，回收走 onRecycle/onReuse，不会重跑 setup、也不一定触发 onUnmounted，需要额外处理
 onUnmounted(() => {
-  const host = injectedForm
-  if (host != null) {
-    host.unRegisterItem(getPropKey())
-  }
-})
+	unregister(getPropKey());
+});
 
 // 注入给子组件
 const formItemContext: FormItemContext = {
-  validate
-}
+	validate
+};
 
-provide('hsFormItem', formItemContext)
+provide("hsFormItem", formItemContext);
 </script>
 
 <style>

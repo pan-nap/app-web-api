@@ -2,17 +2,21 @@
 // Harmony 暂未实现悬浮窗，所有方法返回空值
 
 export type FloatWindowConfig = {
+	/** 悬浮窗宽度 */
 	width: number;
+	/** 悬浮窗高度 */
 	height: number;
+	/** 悬浮窗横坐标 */
 	x: number;
+	/** 悬浮窗纵坐标 */
 	y: number;
 };
 
-export const FloatWindowStatusConst = {
-	Hidden: 0,
-	Showing: 1,
-	Destroyed: 2
-};
+export class FloatWindowStatusConst {
+	static Hidden: number = 0;
+	static Showing: number = 1;
+	static Destroyed: number = 2;
+}
 
 export type FloatWindowStatus = number;
 

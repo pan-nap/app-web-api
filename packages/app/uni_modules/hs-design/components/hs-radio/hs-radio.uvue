@@ -1,0 +1,133 @@
+<template>
+	<radio-group
+		class="hs-radio"
+		:class="rootClass"
+		:style="rootStyle"
+		v-bind="attrs"
+		@change="onChange"
+	>
+		<view
+			v-for="(item, index) in options"
+			:key="`${item.value}-${index}`"
+			class="hs-radio__option"
+		>
+			<radio
+				class="hs-radio__control"
+				:color="controlColor"
+				:value="optionValue(item)"
+				:checked="isChecked(item)"
+				:disabled="props.disabled"
+			/>
+			<text
+				class="hs-radio__label"
+				:class="props.disabled ? 'hs-radio__label--disabled' : ''"
+			>
+				{{ optionLabel(item) }}
+			</text>
+		</view>
+	</radio-group>
+</template>
+
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+import type { FormItemContext } from "../../types/form.uts";
+
+defineOptions({ inheritAttrs: false });
+
+const themeStore = useThemeStore();
+const attrs = useAttrs();
+const formItem = inject<FormItemContext | null>("hsFormItem", null);
+
+/** 单选框组件属性 */
+type Props = {
+	/** 当前选中值 */
+	modelValue?: any;
+	/** 单选项数据列表 */
+	options?: any[];
+	/** 选中状态颜色 */
+	color?: string;
+	/** 是否禁用所有选项 */
+	disabled?: boolean;
+};
+
+const props = withDefaults(defineProps<Props>(), {
+	modelValue: "",
+	options: (): any[] => [],
+	color: "",
+	disabled: false
+});
+
+const emit = defineEmits<{
+	(e: "update:modelValue", value: any): void;
+	(e: "change", value: any): void;
+}>();
+
+const rootClass = computed(() => {
+	return props.disabled ? "hs-radio--disabled" : "";
+});
+
+const controlColor = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return props.color.length > 0 ? props.color : palette["--hs-primary"];
+});
+
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		"--hs-radio-label-color": palette["--hs-text-main"],
+		"--hs-radio-disabled-color": palette["--hs-text-disabled"]
+	};
+});
+
+function optionLabel(item: any): string {
+	return item != null ? `${item.label ?? ""}` : "";
+}
+
+function optionValue(item: any): string {
+	return item != null ? `${item.value ?? ""}` : "";
+}
+
+function isChecked(item: any): boolean {
+	return item != null && item.value == props.modelValue;
+}
+
+function onChange(event: UniRadioGroupChangeEvent) {
+	if (props.disabled) return;
+	const value = event.detail.value;
+	const selected = props.options.find((item: any): boolean => optionValue(item) == value);
+	if (selected == null) return;
+	emit("update:modelValue", selected.value);
+	emit("change", selected.value);
+	const context = formItem;
+	if (context != null) {
+		context.validate();
+	}
+}
+
+defineExpose({});
+</script>
+
+<style>
+.hs-radio {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+}
+.hs-radio__option {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	margin-right: 10rpx;
+}
+.hs-radio__control {
+	transform: scale(0.8);
+}
+.hs-radio__label {
+	font-size: 28rpx;
+	color: var(--hs-radio-label-color);
+}
+.hs-radio__label--disabled {
+	color: var(--hs-radio-disabled-color);
+}
+</style>

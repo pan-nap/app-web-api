@@ -9,14 +9,25 @@ export type StompConfig = {
 	path?: string; // 路径，默认"/stomp"
 	login?: string; // 用户名（STOMP login header）
 	passcode?: string; // 密码（STOMP passcode header）
-	heartbeatIncoming?: number; // 接收心跳间隔毫秒，默认4000
+	heartbeatIncoming?: number; // 接收心跳间隔毫秒，默认4000（同时决定判死阈值：超3倍且不少于30000没有任何入向数据就主动重连；传0则关掉入向监督）
 	heartbeatOutgoing?: number; // 发送心跳间隔毫秒，默认4000
+	heartbeatTimeout?: number; // 入向数据判死阈值毫秒，传正数则覆盖上面默认的算法
 };
 
 // STOMP消息
 export type StompMessage = {
 	destination: string; // 主题
 	body: string; // 消息体（JSON字符串）
+};
+
+// 订阅选项：subscribe 的第三个参数，对齐 @stomp/stompjs 的 subscription headers 形状
+// 以后要加 ack 等 SUBSCRIBE 参数时往这里补字段，不要改参数形状
+export type SubscribeOptions = {
+	/**
+	 * STOMP selector 表达式，服务端按【消息头/property】过滤（不看 JSON body），例如 "selector_id='123'"
+	 * 不传或传 null = 不带 selector，收该主题的全量消息
+	 */
+	selector?: string | null;
 };
 
 // 订阅配置

@@ -5,26 +5,30 @@
  * 实际实现在各平台目录的 index.uts 中
  */
 
-/** 悬浮窗配置 */
+/** 悬浮窗配置，Android 宽高和坐标单位均为像素 */
 export type FloatWindowConfig = {
+	/** 悬浮窗宽度，Android 单位为像素 */
 	width: number;
+	/** 悬浮窗高度，Android 单位为像素 */
 	height: number;
+	/** 悬浮窗横坐标 */
 	x: number;
+	/** 悬浮窗纵坐标 */
 	y: number;
 };
 
 /** 悬浮窗状态常量 */
-export const FloatWindowStatusConst = {
-	Hidden: 0,
-	Showing: 1,
-	Destroyed: 2
-};
+export class FloatWindowStatusConst {
+	static Hidden: number = 0;
+	static Showing: number = 1;
+	static Destroyed: number = 2;
+}
 
 /** 悬浮窗状态 */
 export type FloatWindowStatus = number;
 
 /** 设置小窗显示本地或远程画面 */
-export function setFloatVideoSource(isLocal: boolean, remoteUserId: string): void;
+export function setFloatVideoSource(isLocal: boolean, remoteUserId?: string): void;
 /** 检查悬浮窗权限是否已授权 */
 export function checkFloatPermission(): boolean;
 /** 打开悬浮窗权限设置页 */
@@ -40,11 +44,11 @@ export class FloatWindowService {
 	static onHide(callback: () => void): void;
 	/** 注册点击回调 */
 	static onClick(callback: () => void): void;
-	/** 显示悬浮窗 */
-	static show(): void;
+	/** 显示悬浮窗；仅 addView 成功后触发 onShow，config 不传时使用默认或上次位置 */
+	static show(config?: FloatWindowConfig): void;
 	/** 隐藏悬浮窗 */
 	static hide(): void;
-	/** 销毁悬浮窗 */
+	/** 销毁悬浮窗并清空回调 */
 	static destroy(): void;
 	/** 获取当前状态 */
 	static getStatus(): FloatWindowStatus;

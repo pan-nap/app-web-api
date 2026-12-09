@@ -1,49 +1,119 @@
 <template>
 	<!-- 文字色走组件级主题变量（默认主文本色，随亮/暗翻转）；背景/布局仍由调用方原子类控制；
 	     样式隔离 2.0 下组件样式压过页面原子类，调用方确需改文字色时用内联 style（如 color: var(--hs-text-sub)） -->
-	<input class="hs-input" :style="rootStyle" v-bind="attrs" :value="modelValue" @input="onInput" />
+	<input
+		class="hs-input"
+		:style="rootStyle"
+		:value="props.modelValue"
+		:type="props.type"
+		:disabled="props.disabled"
+		:clearable="props.clearable"
+		:placeholder="props.placeholder"
+		:placeholder-style="placeholderStyle"
+		:maxlength="props.maxlength"
+		:password="props.password"
+		:confirm-type="props.confirmType"
+		:cursor-spacing="props.cursorSpacing"
+		:adjust-position="props.adjustPosition"
+		:focus="props.focus"
+		:name="props.name"
+		@input="onInput"
+		@change="onChange"
+		@confirm="onConfirm"
+		@focus="onFocus"
+		@blur="onBlur"
+		@keyboardheightchange="onKeyboardHeightChange"
+	/>
 </template>
-<script setup>
-import type { FormItemContext } from '../../types/form.uts'
+<script setup lang="ts">
+import type { FormItemContext } from "../../types/form.uts";
 import { hsTheme, hsDarkTheme } from "../../theme.js";
 import { useThemeStore } from "../../store/theme.uts";
 
 const themeStore = useThemeStore();
 
-// 与 hs-button 一致：显式透传 attrs，不依赖 Vue 的隐式 attribute 继承，
-// type / placeholder / maxlength / password / confirm-type / @confirm 都是这样落到内部 input 上的
-defineOptions({
-  inheritAttrs: false
-})
-
+// App 端 useAttrs() 可能为空，原生 input 属性必须显式声明并逐项绑定。
+// class/style 及未声明的普通属性仍由单根节点标准透传，不依赖 useAttrs。
+/** 输入框组件属性 */
 type Props = {
-  modelValue?: any
-}
+	/** 输入框当前值，支持 v-model 双向绑定 */
+	modelValue?: any;
+	/** 输入类型，如 text、number、password */
+	type?: string;
+	/** 是否禁用输入 */
+	disabled?: boolean;
+	/** 是否展示清空按钮 */
+	clearable?: boolean;
+	/** 占位提示文字 */
+	placeholder?: string;
+	/** 最大输入长度，-1 表示不限制 */
+	maxlength?: number;
+	/** 是否以密码方式显示输入内容 */
+	password?: boolean;
+	/** 键盘确认键类型 */
+	confirmType?: string;
+	/** 输入框与键盘的间距，单位为 rpx */
+	cursorSpacing?: number;
+	/** 键盘弹出时是否自动调整页面位置 */
+	adjustPosition?: boolean;
+	/** 是否自动获取焦点 */
+	focus?: boolean;
+	/** 输入框名称，用于表单标识 */
+	name?: string;
+};
 
 const emit = defineEmits<{
-  (e: 'update:modelValue', value: any): void
-}>()
+	(e: "update:modelValue", value: any): void;
+	(e: "input", event: UniInputEvent): void;
+	(e: "change", event: UniInputChangeEvent): void;
+	(e: "confirm", event: UniInputConfirmEvent): void;
+	(e: "focus", event: UniInputFocusEvent): void;
+	(e: "blur", event: UniInputBlurEvent): void;
+	(e: "keyboardheightchange", event: UniInputKeyboardHeightChangeEvent): void;
+}>();
 
 const props = withDefaults(defineProps<Props>(), {
-  modelValue: ''
-})
+	modelValue: "",
+	type: "text",
+	disabled: false,
+	clearable: false,
+	placeholder: "",
+	maxlength: -1,
+	password: false,
+	confirmType: "done",
+	cursorSpacing: 0,
+	adjustPosition: true,
+	focus: false,
+	name: "input"
+});
 
-const attrs = useAttrs()
-const injectedFormItem = inject<FormItemContext | null>('hsFormItem', null)
+const injectedFormItem = inject<FormItemContext | null>("hsFormItem", null);
 
 const onInput = (event: UniInputEvent) => {
-  emit('update:modelValue', event.detail.value)
-  const formItemContext = injectedFormItem
-  if (formItemContext != null) {
-    formItemContext.validate()
-  }
-}
+	emit("update:modelValue", event.detail.value);
+	emit("input", event);
+	const formItemContext = injectedFormItem;
+	if (formItemContext != null) {
+		formItemContext.validate();
+	}
+};
+
+const onChange = (event: UniInputChangeEvent) => emit("change", event);
+const onConfirm = (event: UniInputConfirmEvent) => emit("confirm", event);
+const onFocus = (event: UniInputFocusEvent) => emit("focus", event);
+const onBlur = (event: UniInputBlurEvent) => emit("blur", event);
+const onKeyboardHeightChange = (event: UniInputKeyboardHeightChangeEvent) => emit("keyboardheightchange", event);
 // 根节点只定义输入框自身需要的组件级变量，值从色板按亮/暗取字面量
 const rootStyle = computed(() => {
 	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
 	return {
-		"--hs-input-text": palette["--hs-text-main"],
+		"--hs-input-text": palette["--hs-text-main"]
 	};
+});
+// 占位提示色走 placeholder 令牌（400），随亮/暗翻转；原生 input 用内联 placeholder-style
+const placeholderStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return `color:${palette["--hs-text-placeholder"]};`;
 });
 </script>
 <style>

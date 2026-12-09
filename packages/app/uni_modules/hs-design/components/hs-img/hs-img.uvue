@@ -1,5 +1,8 @@
 <template>
-	<view class="hs-img" :style="rootStyle">
+	<view
+		class="hs-img"
+		:style="rootStyle"
+	>
 		<image
 			class="hs-img__item"
 			v-if="show"
@@ -10,22 +13,27 @@
 			@error="onError"
 			@load="onImgLoad"
 		></image>
-		<text class="hs-img__item hs-img__text" v-else>{{ text }}</text>
+		<text
+			class="hs-img__item hs-img__text"
+			v-else
+		>
+			{{ text }}
+		</text>
 	</view>
 </template>
-<script setup>
-import { hsTheme, hsDarkTheme } from '../../theme.js'
-import { useThemeStore } from '../../store/theme.uts'
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
 
-const themeStore = useThemeStore()
+const themeStore = useThemeStore();
 
 // 参考 hs-button：根节点只定义图片占位自身需要的组件级变量（失败文案色），值从色板按亮/暗取字面量
 const rootStyle = computed(() => {
-	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
 	return {
-		'--hs-img-text-color': palette['--hs-text-sub']
-	}
-})
+		"--hs-img-text-color": palette["--hs-text-sub"]
+	};
+});
 
 // image 官方属性全量显式声明并下发（对齐 doc.dcloud.net.cn/uni-app-x/component/image.html），
 // 不走 useAttrs 透传：实测 App 端 useAttrs() 可能返回 null，v-bind="attrs" 等于空透传，
@@ -34,45 +42,57 @@ const rootStyle = computed(() => {
 // webp 官方默认 true；flatten 是编译期静态标志（要求静态布尔字面量），不支持动态绑定。
 // webp / show-menu-by-longpress（小程序专属）、draggable（仅 H5）在 App 编译目标下报
 // "Property is not supported on <image>"，且本组件仅跑 App/H5，不做声明与透传。
-const emit = defineEmits<{
-	(e: 'error'): void
-	(e: 'load', event: UniImageLoadEvent): void
-}>()
+// 内联类型字面量在 Android 编译下不被支持，统一先声明 type Props 再 defineProps<Props>()
+/** 图片组件属性 */
+type Props = {
+	/** 图片地址 */
+	src?: string;
+	/** 加载失败时展示的文字 */
+	text?: string;
+	/**
+	 * 图片裁剪模式，支持 scaleToFill、aspectFit、aspectFill、widthFix、heightFix，
+	 * 以及 top、bottom、center、left、right 和组合方位值
+	 */
+	mode?: string;
+	/** 是否延迟加载图片 */
+	lazyLoad?: boolean;
+	/** 是否展示加载淡入动画 */
+	fadeShow?: boolean;
+};
 
-const props = withDefaults(defineProps<{
-	src?: string
-	text?: string
-	// UTS 联合类型仅支持 |null，不支持字符串字面量联合，无法写成 'scaleToFill' | 'aspectFit' | ...
-	// mode 合法值（官方 image 文档）：scaleToFill(默认) aspectFit aspectFill widthFix heightFix
-	// top bottom center left right "top left" "top right" "bottom left" "bottom right"
-	mode?: string
-	lazyLoad?: boolean
-	fadeShow?: boolean
-}>(), {
-	src: '',
-	text: '加载失败',
-	mode: 'scaleToFill',
+const emit = defineEmits<{
+	(e: "error"): void;
+	(e: "load", event: UniImageLoadEvent): void;
+}>();
+
+const props = withDefaults(defineProps<Props>(), {
+	src: "",
+	text: "加载失败",
+	mode: "scaleToFill",
 	lazyLoad: false,
 	fadeShow: false
-})
-const show = ref(props.src.length > 0)
+});
+const show = ref(props.src.length > 0);
 
-const imgSrc = ref(props.src)
-watch(() => props.src, (val : string) => {
-	imgSrc.value = val
-	show.value = val.length > 0
-})
+const imgSrc = ref(props.src);
+watch(
+	() => props.src,
+	(val: string) => {
+		imgSrc.value = val;
+		show.value = val.length > 0;
+	}
+);
 
 const onError = (event: UniImageErrorEvent) => {
-	if(props.text) {
-		show.value = false
+	if (props.text) {
+		show.value = false;
 	}
-	emit('error')
-}
+	emit("error");
+};
 
 const onImgLoad = (event: UniImageLoadEvent) => {
-	emit('load', event)
-}
+	emit("load", event);
+};
 </script>
 <style>
 .hs-img {

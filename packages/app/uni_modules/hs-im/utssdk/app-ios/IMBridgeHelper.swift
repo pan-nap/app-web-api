@@ -105,7 +105,16 @@ public class IMBridgeHelper: NSObject, V2TIMSDKListener, V2TIMAdvancedMsgListene
     /// 附加数据：图片路径 / 视频路径|封面|时长 / 语音路径|时长 / 自定义数据
     private static func messageExtra(_ msg: V2TIMMessage) -> String {
         if let image = msg.imageElem {
-            return image.path ?? ""
+            let local = image.path ?? ""
+            if !local.isEmpty { return local }
+            // 历史消息/重启后 path 为空，回退 imageList 中的远端 URL
+            // V2TIMImageType: 1=ORIGIN 2=LARGE 3=THUMB（用 rawValue 比较，避免枚举 case 命名差异）
+            let images = image.imageList ?? []
+            let pick = images.first { $0.type.rawValue == 2 }
+                ?? images.first { $0.type.rawValue == 1 }
+                ?? images.first { $0.type.rawValue == 3 }
+                ?? images.first
+            return pick?.url ?? ""
         }
         if let video = msg.videoElem {
             let videoPath = video.videoPath ?? ""

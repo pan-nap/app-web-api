@@ -1,8 +1,9 @@
 // ========== hs-stomp UTS插件 - STOMP协议实现 ==========
 // 基于 uni.connectSocket 的 STOMP 客户端，兼容 ActiveMQ
+// v1.0.2 - 入向数据判死监督（checkAlive）、重连退避、旧 socket 回调隔离；失败统一 resolve(false) 不再 reject
 // v1.0.1 - added WebSocket sub-protocols for ActiveMQ compatibility
-import { StompConfig, StompMessage } from "./interface.uts";
-export { StompConfig, StompMessage };
+import { StompConfig, StompMessage, SubscribeOptions } from "./interface.uts";
+export { StompConfig, StompMessage, SubscribeOptions };
 
 // 内部订阅记录
 class SubRecord {
@@ -15,6 +16,11 @@ class SubRecord {
 // ========== STOMP常量 ==========
 const NULL_CHAR = "\x00";
 const NEWLINE = "\n";
+
+/** 毫秒时间戳；插件内统一用这个写法（Date.now() 在 utssdk 里没有先例，见 hs-scanner 同款用法） */
+function nowMs(): number {
+	return new Date().getTime();
+}
 
 // ========== STOMP工具函数 ==========
 
@@ -92,17 +98,74 @@ export class StompClient {
 	private socketTask: SocketTask | null = null;
 	private reconnectTimer: number | null = null;
 	private heartbeatTimer: number | null = null;
+	private connectTimer: number | null = null;
 	private readonly RECONNECT_INTERVAL = 5000;
+	/** 重连退避上限，broker 长时间不可用时不至于一直高频死磕 */
+	private readonly MAX_RECONNECT_INTERVAL = 30000;
+	/** 判死阈值下限：服务端心跳间隔未必可靠，留足余量避免误拆健康连接 */
+	private readonly MIN_DEAD_TIMEOUT = 30000;
+	/** 切前台判活的宽限时间：先给被冻结的 socket 回调和定时器一点时间补跑 */
+	private readonly RESUME_CHECK_DELAY = 1500;
+	/** 握手超时：发了 CONNECT 到收到 CONNECTED 的最长等待 */
+	private readonly CONNECT_TIMEOUT = 10000;
 	private config: StompConfig | null = null;
 	private connected: boolean = false;
 	private pendingResolve: ((value: boolean) => void) | null = null;
 	private subIdCounter: number = 0;
 	private subscriptions: SubRecord[] = [];
 	private buffer: string = "";
+	/** 最后一次收到服务端任何数据（含纯 EOL 心跳帧）的时刻，用来判断链路是否已成僵尸 */
+	private lastReceiveTime: number = 0;
+	/** 连续重连次数，只用于退避；收到 CONNECTED 归零 */
+	private reconnectAttempts: number = 0;
+	/**
+	 * 连接代数：每次建连/拆链递增，socket 回调靠它认出自己是否已被淘汰。
+	 * 没这个开关，旧 socket 迟到的 onClose 会把刚建好的新连接标成断开，
+	 * 接着又多开一个 socket，同一主题就会有两份订阅（消息双发）。
+	 */
+	private connSeq: number = 0;
 
-	/** 是否已连接 */
+	/** 是否已连接（只代表收到过 CONNECTED，不代表链路现在还活着） */
 	isConnected(): boolean {
 		return this.connected;
+	}
+
+	/**
+	 * 切前台时由上层调用，负责自愈：
+	 * ① 已断开（多为后台期间 onClose 回调跑过、重连定时器却被冻结）→ 立刻安排重连；
+	 * ② 还标着已连接 → 延后 RESUME_CHECK_DELAY 再按入向数据超时判死。
+	 * 之所以不在这里直接拆连接：后台期间排队的入向帧会在恢复后被补投，先拆就把它们丢了。
+	 */
+	checkAlive(): void {
+		if (!this.connected) {
+			console.log("STOMP实例已断开，切前台立即重连");
+			// 不等那个可能已被冻结/退避到 30s 的重连定时器：回到前台是一次新的尝试，
+			// 清掉待发定时器并归零退避计数，直接重连（connect() 会先拆掉上一轮没成/没结的 socket）
+			this.clearTimers();
+			this.reconnectAttempts = 0;
+			const cfg = this.config;
+			if (cfg != null) {
+				this.connect(cfg);
+			}
+			return;
+		}
+		// 还标着已连接：先给后台期间排队的入向帧一点时间补投，再按入向超时判死
+		setTimeout(() => {
+			this.checkDeadConnection();
+		}, this.RESUME_CHECK_DELAY);
+	}
+
+	/** 判死阈值毫秒；返回 -1 表示不做入向监督（未配置接收心跳或配成 0） */
+	private deadTimeoutMs(): number {
+		const cfg = this.config;
+		if (cfg == null) return -1;
+		const timeout = cfg.heartbeatTimeout ?? 0;
+		if (timeout > 0) return timeout;
+		const hbIn = cfg.heartbeatIncoming ?? 4000;
+		if (hbIn <= 0) return -1;
+		let dead = hbIn * 3;
+		if (dead < this.MIN_DEAD_TIMEOUT) dead = this.MIN_DEAD_TIMEOUT;
+		return dead;
 	}
 
 	/** 初始化连接 */
@@ -114,11 +177,30 @@ export class StompClient {
 			}
 
 			this.config = config;
+			this.connSeq++;
+			const seq = this.connSeq;
+			// 重连可能在上一轮 connect 还没结算时就覆盖了 pendingResolve，
+			// 先把旧的以 false 结掉，否则那个 await 永久挂住
+			const prev = this.pendingResolve;
 			this.pendingResolve = resolve;
+			if (prev != null) {
+				prev(false);
+			}
 
 			const protocol = config.protocol ?? "wss";
 			const path = config.path ?? "/stomp";
 			const url = `${protocol}://${config.host}:${config.port}${path}`;
+
+			// 上一轮 socket 可能还挂着（已 open 但没收到 CONNECTED），不拆掉就会漏一个连接，
+			// 且两条链路同时在跑；上面 connSeq 已递增，旧 socket 的回调现在都会被忽略
+			const stale = this.socketTask;
+			if (stale != null) {
+				try {
+					stale.close({});
+				} catch (_e) {}
+				this.socketTask = null;
+			}
+			this.buffer = "";
 
 			try {
 				this.socketTask = uni.connectSocket({
@@ -129,25 +211,30 @@ export class StompClient {
 					},
 					fail: (err: any) => {
 						console.error("WebSocket连接失败", err);
-						reject(false);
+						// 失败统一以 false 结算，不 reject：内部重连也走 connect()，那一路没人 await，
+						// reject 会变成 unhandled rejection；调用方本来就按返回值判断（ok != true）
+						resolve(false);
 						this.startReconnect();
 					}
 				});
 			} catch (err) {
 				console.error("WebSocket创建异常", err);
-				reject(false);
+				resolve(false);
 				this.startReconnect();
 				return;
 			}
 
 			const socket = this.socketTask;
 			if (socket == null) {
-				reject(false);
+				console.error("connectSocket 未返回 SocketTask");
+				resolve(false);
 				return;
 			}
 
 			socket.onOpen(() => {
+				if (seq != this.connSeq) return;
 				console.log("WebSocket已打开，发送STOMP CONNECT");
+				this.lastReceiveTime = nowMs();
 				const hdrs: string[] = [];
 				hdrs.push("accept-version:1.2");
 				hdrs.push("host:" + config.host);
@@ -166,22 +253,43 @@ export class StompClient {
 			});
 
 			socket.onMessage((res) => {
+				if (seq != this.connSeq) return;
+				// 任何入向数据（包括服务端心跳的纯 EOL 帧）都算链路还活着，判死监督靠它
+				this.lastReceiveTime = nowMs();
 				let data = res.data as string;
 				this.handleData(data);
 			});
 
 			socket.onError((err: any) => {
+				if (seq != this.connSeq) return;
 				console.error("WebSocket错误", err);
 				this.connected = false;
 				this.startReconnect();
 			});
 
 			socket.onClose(() => {
+				if (seq != this.connSeq) return;
 				console.log("WebSocket已关闭");
 				this.connected = false;
 				this.clearTimers();
+				// 实测：ActiveMQ 在鉴权失败时不回 STOMP ERROR 帧，直接掉 WS。
+				// 如果不在这里结算 pending，connect() 的 Promise 会永远 pending，上层 await 卡死。
+				// 没收到 CONNECTED 就被关掉算连接失败，以 false 结算，由调用方判断返回值。
+				this.settlePendingFailure();
 				this.startReconnect();
 			});
+
+			// 握手超时监督：发了 CONNECT 却既没 CONNECTED 也没 close/error（服务器半死、代理吞包）时，
+			// 不兜住就会一直卡在“未连接”，而且心跳要 CONNECTED 之后才启动，没有任何定时器在跑
+			this.clearConnectTimer();
+			this.connectTimer = setTimeout(() => {
+				if (seq != this.connSeq) return;
+				this.connectTimer = null;
+				if (this.connected) return;
+				console.error("STOMP握手超时（未收到CONNECTED），拆链重连");
+				this.settlePendingFailure();
+				this.dropAndReconnect();
+			}, this.CONNECT_TIMEOUT) as number;
 		});
 	}
 
@@ -190,6 +298,12 @@ export class StompClient {
 		this.buffer += data;
 
 		while (true) {
+			// STOMP 心跳是「纯 EOL 帧」，不带 \0，会一直留在 buffer 开头。
+			// 不先剔除，下一帧会被当成以空行开头，parseFrame 解出 command="" 而整条消息被静默丢弃
+			// （实测：空闲超过一个心跳周期后到达的第一条消息必丢）。
+			while (this.buffer.length > 0 && (this.buffer.substring(0, 1) == NEWLINE || this.buffer.substring(0, 1) == "\r")) {
+				this.buffer = this.buffer.substring(1);
+			}
 			const nullIdx = this.buffer.indexOf(NULL_CHAR);
 			if (nullIdx < 0) break;
 
@@ -210,20 +324,46 @@ export class StompClient {
 		return frame.headerMap.get(name) ?? "";
 	}
 
+	/** 写出 SUBSCRIBE 帧（首次订阅与重连后恢复共用） */
+	private sendSubscribeFrame(sub: SubRecord): void {
+		const socket = this.socketTask;
+		if (socket == null) return;
+
+		const hdrs: string[] = [];
+		hdrs.push("id:" + sub.id);
+		hdrs.push("destination:" + sub.destination);
+		if (sub.selector.length > 0) {
+			hdrs.push("selector:" + sub.selector);
+		}
+		socket.send({ data: buildFrame("SUBSCRIBE", hdrs) });
+	}
+
 	/** 处理解析后的STOMP帧 */
 	private handleFrame(frame: StompFrame) {
 		const command = frame.command;
 		if (command == "CONNECTED") {
 			console.log("STOMP连接成功（CONNECTED）");
 			this.connected = true;
+			this.reconnectAttempts = 0;
+			this.lastReceiveTime = nowMs();
 			this.clearReconnect();
+			this.clearConnectTimer();
 			this.startHeartbeat();
+			// 重连后必须重发 SUBSCRIBE：ActiveMQ 的新会话不携带旧订阅（实测重连后一条都收不到）。
+			// 这里只复用已有 SubRecord 重发帧，不新增记录，否则同一主题会有两份订阅、一条消息回调多次。
+			for (let i = 0; i < this.subscriptions.length; i++) {
+				this.sendSubscribeFrame(this.subscriptions[i] as SubRecord);
+			}
 			if (this.pendingResolve != null) {
 				this.pendingResolve(true);
 				this.pendingResolve = null;
 			}
 		} else if (command == "MESSAGE") {
 			const destination = this.getHeader(frame, "destination");
+			// STOMP 1.2 要求服务端在 MESSAGE 帧里回带 subscription（即 SUBSCRIBE 的 id），
+			// 必须按它分发：同一主题上带不同 selector 的多份订阅，只要有一份命中就会把消息
+			// 发给全部同主题的回调，等于把服务端 selector 的过滤结果在客户端又抹平了
+			const subId = this.getHeader(frame, "subscription");
 			const body = frame.body;
 
 			const msg: StompMessage = {
@@ -231,10 +371,14 @@ export class StompClient {
 				body
 			};
 
-			// 遍历所有订阅，匹配目标主题
+			// 遍历所有订阅：有 subscription 头就按 id 精确分发，没有（兼容不规范服务端）再按主题退匹配
 			for (let i = 0; i < this.subscriptions.length; i++) {
 				const sub = this.subscriptions[i] as SubRecord;
-				if (sub.destination == destination) {
+				if (subId.length > 0) {
+					if (sub.id == subId) {
+						sub.onMessage(msg);
+					}
+				} else if (sub.destination == destination) {
 					sub.onMessage(msg);
 				}
 			}
@@ -243,18 +387,18 @@ export class StompClient {
 		} else if (command == "ERROR") {
 			const errMsg = this.getHeader(frame, "message");
 			console.error("STOMP错误:", errMsg, frame.body);
-			if (this.pendingResolve != null) {
-				this.pendingResolve(false);
-				this.pendingResolve = null;
-			}
+			this.settlePendingFailure();
 		}
 	}
 
-	/** 订阅主题 */
+	/**
+	 * 订阅主题
+	 * @param options 订阅选项，形状对齐 @stomp/stompjs（第三个参数是对象，不是裸字符串）
+	 */
 	// #ifdef APP-ANDROID || APP-IOS
 	@UTSJS.keepAlive
 	// #endif
-	subscribe(destination: string, onMessage: (msg: StompMessage) => void, selector: string | null = null): string | null {
+	subscribe(destination: string, onMessage: (msg: StompMessage) => void, options: SubscribeOptions | null = null): string | null {
 		if (this.socketTask == null || !this.connected) {
 			console.error("STOMP客户端未连接，无法订阅");
 			return null;
@@ -263,21 +407,12 @@ export class StompClient {
 		this.subIdCounter++;
 		const subId = "sub-" + this.subIdCounter;
 
-		const hdrs: string[] = [];
-		hdrs.push("id:" + subId);
-		hdrs.push("destination:" + destination);
-		if (selector != null && selector.length > 0) {
-			hdrs.push("selector:" + selector);
-		}
-
-		const frame = buildFrame("SUBSCRIBE", hdrs);
-		this.socketTask.send({ data: frame });
-
 		const sub = new SubRecord();
 		sub.id = subId;
 		sub.destination = destination;
-		sub.selector = selector ?? "";
+		sub.selector = options?.selector ?? "";
 		sub.onMessage = onMessage;
+		this.sendSubscribeFrame(sub);
 		this.subscriptions.push(sub);
 
 		console.log("STOMP已订阅:", destination, subId);
@@ -318,17 +453,27 @@ export class StompClient {
 	disconnect(): void {
 		this.clearTimers();
 		this.connected = false;
+		// 主动断开时把 config 一并清空：startReconnect() 安排前会判 config == null 直接返回，
+		// 定时器回调里也再判一次；不置空的话，退出登录/换账号会「复活」一条无订阅的僵尸连接
+		//（上层单例已置 null，它彻底脱管）
+		this.config = null;
+		// 同样递增代数：主动断开后这个 socket 的异步回调不该再影响实例状态
+		this.connSeq++;
 		if (this.socketTask != null) {
+			// close 也要护住：连接失败路径上调用方是在 catch 里 disconnect 的，这里抛出去
+			// 会变成 unhandled rejection（调用方没 await），反而掉新bug
 			try {
 				const hdrs: string[] = ["receipt:disconnect-1"];
 				const frame = buildFrame("DISCONNECT", hdrs);
 				this.socketTask.send({ data: frame });
+				this.socketTask.close({});
 			} catch (_e) {}
-			this.socketTask.close({});
 			this.socketTask = null;
 		}
 		this.subscriptions = [];
 		this.buffer = "";
+		this.reconnectAttempts = 0;
+		this.lastReceiveTime = 0;
 	}
 
 	// ========== 心跳管理 ==========
@@ -346,8 +491,45 @@ export class StompClient {
 	private sendHeartbeat(): void {
 		if (this.socketTask != null && this.connected) {
 			this.socketTask.send({ data: NEWLINE });
+			// 出向心跳只证明“我们还发得出去”，不证明服务端还在说话，顺便做一次入向监督
+			this.checkDeadConnection();
 		}
-		this.startHeartbeat();
+		// 判死可能已经把连接拆了（进入重连），这时不该再把心跳排下去；重连拿到 CONNECTED 会重新启动
+		if (this.connected) {
+			this.startHeartbeat();
+		}
+	}
+
+	/**
+	 * 僵尸链路检测：socket 被系统静默掐断时 onClose/onError 可能一次都不回调，
+	 * connected 会停在 true，插件只发心跳不校验入向。超过判死阈值没收到任何入向数据就主动拆链路重连。
+	 */
+	private checkDeadConnection(): void {
+		if (!this.connected) return;
+		const limit = this.deadTimeoutMs();
+		if (limit < 0) return;
+		const silent = nowMs() - this.lastReceiveTime;
+		if (silent <= limit) return;
+		console.error("STOMP已" + silent + "ms没收到服务端数据（阈值" + limit + "ms），判定链路已死，主动重连");
+		this.dropAndReconnect();
+	}
+
+	/** 只拆当前 socket，不动 subscriptions 和 config：重连拿到 CONNECTED 后还要按原记录重发订阅 */
+	private dropAndReconnect(): void {
+		this.connected = false;
+		this.clearHeartbeat();
+		// 递增代数，让这条死链迟到的 onClose 闭嘴（否则它会拆掉随后重连好的新 socket）
+		this.connSeq++;
+		const socket = this.socketTask;
+		if (socket != null) {
+			// close 护住：链路已死时 close 也可能报错，不能让它把重连带倒
+			try {
+				socket.close({});
+			} catch (_e) {}
+			this.socketTask = null;
+		}
+		this.buffer = "";
+		this.startReconnect();
 	}
 
 	private clearHeartbeat(): void {
@@ -357,18 +539,56 @@ export class StompClient {
 		}
 	}
 
+	private clearConnectTimer(): void {
+		if (this.connectTimer != null) {
+			clearTimeout(this.connectTimer as number);
+			this.connectTimer = null;
+		}
+	}
+
+	/** 把挂着的 connect() 以 false 结算掉（没收到 CONNECTED 就断开/超时都算失败） */
+	private settlePendingFailure(): void {
+		const pending = this.pendingResolve;
+		if (pending != null) {
+			this.pendingResolve = null;
+			pending(false);
+		}
+	}
+
 	// ========== 重连管理 ==========
 
+	/**
+	 * 安排一次重连。
+	 * 已有待触发的重连时不重复安排（否则 onClose 与判死各排一次，把退避间隔顶掉）；
+	 * config 在 disconnect() 里置空，所以退出登录/换账号不会在这里复活无订阅的僵尸连接。
+	 */
 	private startReconnect(): void {
-		this.clearTimers();
 		if (this.reconnectTimer != null) return;
+		// 连接已经不行了，心跳没有意义，但不能清 reconnectTimer
+		this.clearHeartbeat();
+		if (this.config == null) return;
+		const delay = this.nextReconnectDelay();
+		this.reconnectAttempts++;
+		console.log("STOMP将在" + delay + "ms后重连");
 		this.reconnectTimer = setTimeout(() => {
 			this.reconnectTimer = null;
 			if (this.config != null) {
 				console.log("STOMP正在重连...");
 				this.connect(this.config);
 			}
-		}, this.RECONNECT_INTERVAL) as number;
+		}, delay) as number;
+	}
+
+	/** 重连退避：5s 起步、每次翻倍、上限 30s（不用 Math.pow，编译到 Kotlin 更稳） */
+	private nextReconnectDelay(): number {
+		let delay = this.RECONNECT_INTERVAL;
+		let i = 0;
+		while (i < this.reconnectAttempts && i < 4) {
+			delay = delay * 2;
+			i++;
+		}
+		if (delay > this.MAX_RECONNECT_INTERVAL) delay = this.MAX_RECONNECT_INTERVAL;
+		return delay;
 	}
 
 	private clearReconnect(): void {
@@ -381,5 +601,6 @@ export class StompClient {
 	private clearTimers(): void {
 		this.clearHeartbeat();
 		this.clearReconnect();
+		this.clearConnectTimer();
 	}
 }

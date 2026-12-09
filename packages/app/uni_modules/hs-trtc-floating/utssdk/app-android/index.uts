@@ -8,215 +8,366 @@ import { UTSAndroid } from "io.dcloud.uts";
 // ========== 类型定义 ==========
 
 export type FloatWindowConfig = {
+	/** 悬浮窗宽度，单位为像素 */
 	width: number;
+	/** 悬浮窗高度，单位为像素 */
 	height: number;
+	/** 悬浮窗横坐标 */
 	x: number;
+	/** 悬浮窗纵坐标 */
 	y: number;
 };
 
-export const FloatWindowStatusConst = {
-	Hidden: 0,
-	Showing: 1,
-	Destroyed: 2
-};
+export class FloatWindowStatusConst {
+	static Hidden: number = 0;
+	static Showing: number = 1;
+	static Destroyed: number = 2;
+}
 
 export type FloatWindowStatus = number;
 
+const FLOAT_STATUS_HIDDEN: number = 0;
+const FLOAT_STATUS_SHOWING: number = 1;
+const FLOAT_STATUS_DESTROYED: number = 2;
+
 // ========== 内部状态 ==========
 
-let _status: number = 0;
+let _status: FloatWindowStatus = FLOAT_STATUS_HIDDEN;
 let _onShow: (() => void) | null = null;
 let _onHide: (() => void) | null = null;
 let _onClick: (() => void) | null = null;
-
-// ========== 视频源控制 ==========
-
 let _showLocal: boolean = true;
 let _remoteUserId: string = "";
-
-export function setFloatVideoSource(isLocal: boolean, remoteUserId: string = ""): void {
-	_showLocal = isLocal;
-	_remoteUserId = remoteUserId;
-}
-
-// ========== Android 原生实现 ==========
+let _boundVideo: boolean = false;
+let _boundLocal: boolean = true;
+let _boundRemoteUserId: string = "";
 
 let _wm: android.view.WindowManager | null = null;
+let _container: android.widget.FrameLayout | null = null;
+let _layoutParams: android.view.WindowManager.LayoutParams | null = null;
 let _dragLastX: number = 0;
 let _dragLastY: number = 0;
 let _downX: number = 0;
 let _downY: number = 0;
-let _container: android.widget.FrameLayout | null = null;
-let _textureView: android.view.TextureView | null = null;
-let _layoutParams: android.view.WindowManager.LayoutParams | null = null;
-let _floatShowing: boolean = false;
 
-function getWM(): android.view.WindowManager | null {
-	if (_wm != null) return _wm;
+// width/height/x/y 使用 Android 像素；未配置时使用 120dp x 160dp 和默认坐标。
+let _windowWidth: number = 0;
+let _windowHeight: number = 0;
+let _windowX: number = 50;
+let _windowY: number = 100;
+let _permissionRequestPending: boolean = false;
+let _showAfterPermission: boolean = false;
+let _lifecycleRegistered: boolean = false;
+
+function notifyShow(): void {
+	const callback = _onShow;
+	if (callback == null) return;
 	try {
-		const act = UTSAndroid.getUniActivity();
-		if (act == null) return null;
-		const ctx = act as Context;
-		_wm = ctx.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager;
-	} catch (e: any) {
-		console.error("FLOAT: 获取WindowManager失败 - " + (e != null ? e.toString() : ""));
+		callback();
+	} catch (_e) {
+		console.error("FLOAT: onShow 回调执行失败");
 	}
-	return _wm;
+}
+
+function notifyHide(): void {
+	const callback = _onHide;
+	if (callback == null) return;
+	try {
+		callback();
+	} catch (_e) {
+		console.error("FLOAT: onHide 回调执行失败");
+	}
+}
+
+function notifyClick(): void {
+	const callback = _onClick;
+	if (callback == null) return;
+	try {
+		callback();
+	} catch (_e) {
+		console.error("FLOAT: onClick 回调执行失败");
+	}
+}
+
+// ========== 视频源控制 ==========
+
+export function setFloatVideoSource(isLocal: boolean, remoteUserId: string = ""): void {
+	if (_status == FLOAT_STATUS_SHOWING) {
+		unbindVideoFromTrtc();
+	}
+	_showLocal = isLocal;
+	_remoteUserId = remoteUserId;
+	const container = _container;
+	if (_status == FLOAT_STATUS_SHOWING && container != null) {
+		bindVideoToTrtc(container);
+	}
 }
 
 function bindVideoToTrtc(container: android.view.ViewGroup): void {
+	_boundVideo = false;
+	_boundLocal = _showLocal;
+	_boundRemoteUserId = _remoteUserId;
 	if (_showLocal) {
 		TrtcService.setLocalVideoView(container);
+		_boundVideo = true;
 	} else if (_remoteUserId.length > 0) {
 		TrtcService.setRemoteVideoView(_remoteUserId, container);
+		_boundVideo = true;
 	}
 }
 
 function unbindVideoFromTrtc(): void {
-	if (_showLocal) {
+	if (!_boundVideo) return;
+	if (_boundLocal) {
 		TrtcService.setLocalVideoView(null);
-	} else if (_remoteUserId.length > 0) {
-		TrtcService.setRemoteVideoView(_remoteUserId, null);
+	} else if (_boundRemoteUserId.length > 0) {
+		TrtcService.setRemoteVideoView(_boundRemoteUserId, null);
 	}
+	_boundVideo = false;
+	_boundRemoteUserId = "";
+}
+
+// ========== Android 原生实现 ==========
+
+function getWM(): android.view.WindowManager | null {
+	if (_wm != null) return _wm;
+	try {
+		const context = UTSAndroid.getAppContext();
+		if (context == null) return null;
+		_wm = context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager;
+	} catch (_e) {
+		console.error("FLOAT: 获取 WindowManager 失败");
+	}
+	return _wm;
 }
 
 function checkOverlayPermission(): boolean {
 	try {
-		const act = UTSAndroid.getUniActivity();
-		if (act == null) return false;
-		const ctx = act as Context;
-		const SettingsClass = java.lang.Class.forName("android.provider.Settings");
-		const canDrawMethod = SettingsClass.getMethod("canDrawOverlays", java.lang.Class.forName("android.content.Context"));
-		const result = canDrawMethod.invoke(null, ctx) as boolean;
-		return result != null ? result : false;
-	} catch (_e: any) {
-		return true;
+		const context = UTSAndroid.getAppContext();
+		if (context == null) return false;
+		return android.provider.Settings.canDrawOverlays(context);
+	} catch (_e) {
+		return false;
 	}
 }
 
 function openOverlaySettings(): void {
 	try {
-		const act = UTSAndroid.getUniActivity();
-		if (act == null) return;
+		const context = UTSAndroid.getAppContext();
+		if (context == null) return;
 		const intent = new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION);
-		const pkg = act.getPackageName();
-		intent.setData(android.net.Uri.parse("package:" + pkg));
-		act.startActivity(intent);
-	} catch (_e: any) {
+		intent.setData(android.net.Uri.parse("package:" + context.getPackageName()));
+		intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+		context.startActivity(intent);
+	} catch (_e) {
 		console.error("FLOAT: 无法打开悬浮窗权限设置");
 	}
 }
 
-function floatShow(): void {
-	if (_floatShowing) return;
-
-	if (!checkOverlayPermission()) {
-		console.log("FLOAT: 未获得悬浮窗权限，引导开启");
-		openOverlaySettings();
-		return;
+function removeFloatView(): void {
+	const container = _container;
+	const wm = _wm != null ? _wm : getWM();
+	_container = null;
+	_layoutParams = null;
+	if (container == null) return;
+	container.setOnTouchListener(null);
+	if (wm == null) return;
+	try {
+		wm.removeView(container);
+	} catch (_e) {
+		// Activity 重建时系统可能已移除 RootView，静态引用仍需清理。
 	}
+}
+
+function floatShow(): boolean {
+	if (_status == FLOAT_STATUS_SHOWING) return true;
+	if (!checkOverlayPermission()) return false;
 
 	try {
 		const wm = getWM();
-		if (wm == null) {
-			console.error("FLOAT: WindowManager不可用");
-			return;
+		const context = UTSAndroid.getAppContext();
+		if (wm == null || context == null) {
+			_status = FLOAT_STATUS_HIDDEN;
+			return false;
 		}
 
-		const act = UTSAndroid.getUniActivity();
-		if (act == null) return;
-		const density = act.getResources().getDisplayMetrics().density;
+		const density = context.getResources().getDisplayMetrics().density;
+		let width = (120 * density).toInt();
+		let height = (160 * density).toInt();
+		if (_windowWidth > 0) width = _windowWidth.toInt();
+		if (_windowHeight > 0) height = _windowHeight.toInt();
 
-		const w = (120 * density).toInt();
-		const h = (160 * density).toInt();
-
-		const container = new android.widget.FrameLayout(act);
-		const tv = new android.view.TextureView(act);
-
+		const container = new android.widget.FrameLayout(context);
 		container.setBackgroundColor(android.graphics.Color.parseColor("#CC1A1A1A"));
 
-		const tvLayout = new android.widget.FrameLayout.LayoutParams(
-			android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-			android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-		);
-		tv.setLayoutParams(tvLayout);
-		container.addView(tv);
-
-		container.setOnTouchListener(function (v: android.view.View, event: android.view.MotionEvent): boolean {
-			const actEvent = event as android.view.MotionEvent;
-			const action = actEvent.getAction();
-			const rawX = actEvent.getRawX();
-			const rawY = actEvent.getRawY();
-
+		container.setOnTouchListener(function (view: android.view.View, event: android.view.MotionEvent): boolean {
+			const action = event.getAction();
+			const rawX = event.getRawX();
+			const rawY = event.getRawY();
 			if (action == android.view.MotionEvent.ACTION_DOWN) {
 				_dragLastX = rawX;
 				_dragLastY = rawY;
 				_downX = rawX;
 				_downY = rawY;
 				return true;
-			} else if (action == android.view.MotionEvent.ACTION_MOVE) {
+			}
+			if (action == android.view.MotionEvent.ACTION_MOVE) {
 				const dx = rawX - _dragLastX;
 				const dy = rawY - _dragLastY;
 				_dragLastX = rawX;
 				_dragLastY = rawY;
-				if (dx != 0 || dy != 0) {
-					const curLp = _layoutParams;
-					const curWm = _wm;
-					if (curLp != null && curWm != null) {
-						curLp.x = ((curLp.x as number) + (dx as number)).toInt();
-						curLp.y = ((curLp.y as number) + (dy as number)).toInt();
-						try {
-							curWm.updateViewLayout(v, curLp);
-						} catch (_e: any) {}
-					}
-				}
-				return true;
-			} else if (action == android.view.MotionEvent.ACTION_UP) {
-				let distX = rawX - _downX;
-				if (distX < 0) distX = -distX;
-				let distY = rawY - _downY;
-				if (distY < 0) distY = -distY;
-				if (distX < 20 && distY < 20) {
-					const cb = _onClick;
-					if (cb != null) cb();
+				const params = _layoutParams;
+				const windowManager = _wm;
+				if (params != null && windowManager != null && (dx != 0 || dy != 0)) {
+					params.x = (params.x + dx).toInt();
+					params.y = (params.y + dy).toInt();
+					_windowX = params.x.toDouble();
+					_windowY = params.y.toDouble();
+					try {
+						windowManager.updateViewLayout(view, params);
+					} catch (_e) {}
 				}
 				return true;
 			}
-			return false;
+			if (action == android.view.MotionEvent.ACTION_UP) {
+				let distanceX = rawX - _downX;
+				let distanceY = rawY - _downY;
+				if (distanceX < 0) distanceX = -distanceX;
+				if (distanceY < 0) distanceY = -distanceY;
+				if (distanceX < 20 && distanceY < 20) {
+					notifyClick();
+				}
+				return true;
+			}
+			return action == android.view.MotionEvent.ACTION_CANCEL;
 		});
 
-		let type: number;
-		try {
-			type = android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
-		} catch (_e: any) {
-			type = 2038;
-		}
-
-		const lp = new android.view.WindowManager.LayoutParams(
-			w,
-			h,
-			type,
+		const params = new android.view.WindowManager.LayoutParams(
+			width,
+			height,
+			android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
 			android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
 			android.graphics.PixelFormat.TRANSLUCENT
 		);
+		params.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
+		params.x = _windowX.toInt();
+		params.y = _windowY.toInt();
 
-		lp.gravity = android.view.Gravity.TOP | android.view.Gravity.LEFT;
-		lp.x = 50;
-		lp.y = 100;
-
-		wm.addView(container, lp);
-
-		bindVideoToTrtc(container);
-
+		// addView 抛异常即失败；只有成功挂载后才更新状态和回调。
+		wm.addView(container, params);
 		_container = container;
-		_textureView = tv;
-		_layoutParams = lp;
-		_floatShowing = true;
-
-		console.log("FLOAT: 悬浮窗已显示");
-	} catch (e: any) {
-		console.error("FLOAT: 显示失败 - " + (e != null ? e.toString() : ""));
+		_layoutParams = params;
+		_status = FLOAT_STATUS_SHOWING;
+		try {
+			bindVideoToTrtc(container);
+		} catch (_e) {
+			unbindVideoFromTrtc();
+			removeFloatView();
+			_status = FLOAT_STATUS_HIDDEN;
+			return false;
+		}
+		return true;
+	} catch (_e) {
+		removeFloatView();
+		_status = FLOAT_STATUS_HIDDEN;
+		console.error("FLOAT: 显示悬浮窗失败");
+		return false;
 	}
+}
+
+function floatHide(): boolean {
+	if (_status != FLOAT_STATUS_SHOWING) return false;
+	unbindVideoFromTrtc();
+	removeFloatView();
+	_status = FLOAT_STATUS_HIDDEN;
+	_showAfterPermission = false;
+	return true;
+}
+
+function showWithPermissionCheck(): void {
+	_showAfterPermission = true;
+	if (!checkOverlayPermission()) {
+		_permissionRequestPending = true;
+		openOverlaySettings();
+		return;
+	}
+	if (!floatShow()) {
+		_showAfterPermission = false;
+		return;
+	}
+	_showAfterPermission = false;
+	notifyShow();
+}
+
+function handleActivityResume(): void {
+	if (_permissionRequestPending) {
+		_permissionRequestPending = false;
+		if (!checkOverlayPermission()) {
+			_showAfterPermission = false;
+			if (_status != FLOAT_STATUS_SHOWING) {
+				_status = FLOAT_STATUS_HIDDEN;
+			}
+			return;
+		}
+		if (_showAfterPermission) {
+			showWithPermissionCheck();
+		}
+		return;
+	}
+
+	if (_status != FLOAT_STATUS_SHOWING) {
+		if (_showAfterPermission) {
+			showWithPermissionCheck();
+		}
+		return;
+	}
+	const container = _container;
+	const params = _layoutParams;
+	if (container == null || params == null || container.parent != null) return;
+	try {
+		const wm = getWM();
+		if (wm == null) {
+			floatHide();
+			_showAfterPermission = true;
+			return;
+		}
+		wm.addView(container, params);
+		bindVideoToTrtc(container);
+	} catch (_e) {
+		floatHide();
+		_showAfterPermission = true;
+	}
+}
+
+function handleActivityDestroy(): void {
+	if (_status != FLOAT_STATUS_SHOWING) return;
+	const container = _container;
+	if (container != null && container.parent == null) {
+		floatHide();
+		_showAfterPermission = true;
+	}
+}
+
+const _onFloatActivityResume: () => void = function (): void {
+	handleActivityResume();
+};
+
+const _onFloatActivityDestroy: () => void = function (): void {
+	handleActivityDestroy();
+};
+
+function registerFloatLifecycle(): void {
+	if (_lifecycleRegistered) return;
+	UTSAndroid.onAppActivityResume(_onFloatActivityResume);
+	UTSAndroid.onAppActivityDestroy(_onFloatActivityDestroy);
+	_lifecycleRegistered = true;
+}
+
+function unregisterFloatLifecycle(): void {
+	if (!_lifecycleRegistered) return;
+	UTSAndroid.offAppActivityResume(_onFloatActivityResume);
+	UTSAndroid.offAppActivityDestroy(_onFloatActivityDestroy);
+	_lifecycleRegistered = false;
 }
 
 export function checkFloatPermission(): boolean {
@@ -227,81 +378,78 @@ export function requestFloatPermission(): void {
 	openOverlaySettings();
 }
 
-function floatHide(): void {
-	if (!_floatShowing) return;
+export function bringActivityToFront(): void {
 	try {
-		const wm = getWM();
-		const container = _container;
-
-		if (container != null && wm != null) {
-			unbindVideoFromTrtc();
-			wm.removeView(container);
-		}
-
-		_container = null;
-		_textureView = null;
-		_layoutParams = null;
-		_floatShowing = false;
-		console.log("FLOAT: 悬浮窗已隐藏");
-	} catch (e: any) {
-		console.error("FLOAT: 隐藏失败");
+		const activity = UTSAndroid.getUniActivity();
+		if (activity == null) return;
+		const intent = new android.content.Intent(activity, activity.javaClass);
+		intent.addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+		activity.startActivity(intent);
+	} catch (_e) {
+		console.error("FLOAT: bringActivityToFront 失败");
 	}
-}
-
-function floatDestroy(): void {
-	floatHide();
-	_wm = null;
-	console.log("FLOAT: 悬浮窗已销毁");
 }
 
 // ========== 对外服务 ==========
 
-export function bringActivityToFront(): void {
-	try {
-		const act = UTSAndroid.getUniActivity();
-		if (act == null) return;
-		const actRef = act as android.app.Activity;
-		const intent = new android.content.Intent(actRef, actRef.javaClass);
-		intent.addFlags(android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-		actRef.startActivity(intent);
-	} catch (_e: any) {
-		console.log("FLOAT: bringActivityToFront 失败");
-	}
-}
-
 export class FloatWindowService {
+	@UTSJS.keepAlive
 	static onShow(callback: () => void): void {
 		_onShow = callback;
 	}
 
+	@UTSJS.keepAlive
 	static onHide(callback: () => void): void {
 		_onHide = callback;
 	}
 
+	@UTSJS.keepAlive
 	static onClick(callback: () => void): void {
 		_onClick = callback;
 	}
 
-	static show(): void {
-		floatShow();
-		_status = 1;
-		const cb = _onShow;
-		if (cb != null) cb();
+	static show(config: FloatWindowConfig | null = null): void {
+		if (_status == FLOAT_STATUS_SHOWING) return;
+		if (config != null) {
+			_windowWidth = config.width;
+			_windowHeight = config.height;
+			_windowX = config.x;
+			_windowY = config.y;
+		}
+		registerFloatLifecycle();
+		showWithPermissionCheck();
 	}
 
 	static hide(): void {
-		floatHide();
-		_status = 0;
-		const cb = _onHide;
-		if (cb != null) cb();
+		if (floatHide()) {
+			notifyHide();
+		}
 	}
 
 	static destroy(): void {
-		floatDestroy();
-		_status = 2;
+		destroyFloatWindow();
+		_status = FLOAT_STATUS_DESTROYED;
+		unregisterFloatLifecycle();
+		_wm = null;
+		_permissionRequestPending = false;
+		_showAfterPermission = false;
+		_onShow = null;
+		_onHide = null;
+		_onClick = null;
 	}
 
 	static getStatus(): FloatWindowStatus {
-		return _status as FloatWindowStatus;
+		return _status;
 	}
 }
+
+function destroyFloatWindow(): void {
+	if (floatHide()) {
+		notifyHide();
+	} else {
+		unbindVideoFromTrtc();
+		removeFloatView();
+	}
+}
+
+registerFloatLifecycle();

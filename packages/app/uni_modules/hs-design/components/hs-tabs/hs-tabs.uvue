@@ -1,0 +1,205 @@
+<template>
+	<view
+		class="hs-tabs"
+		:class="rootClass"
+		:style="rootStyle"
+		v-bind="attrs"
+	>
+		<scroll-view
+			class="hs-tabs__scroll"
+			:style="{ width: swiperWidth }"
+			direction="horizontal"
+			scroll-with-animation
+			:show-scrollbar="false"
+		>
+			<view
+				class="hs-tabs__items"
+				:style="{ height: `${height}px` }"
+			>
+				<view
+					v-for="(item, index) in list"
+					:key="`${item.value}-${index}`"
+					class="hs-tabs__item"
+					:style="itemStyle"
+					@tap="select(index)"
+				>
+					<text
+						class="hs-tabs__label"
+						:class="index == currentIndex ? 'hs-tabs__label--active' : 'hs-tabs__label--normal'"
+						:style="labelStyle"
+					>
+						{{ itemLabel(item) }}
+					</text>
+				</view>
+				<view
+					v-if="list.length > 0"
+					class="hs-tabs__bar"
+					:style="barStyle"
+				></view>
+			</view>
+		</scroll-view>
+		<slot></slot>
+	</view>
+</template>
+
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+
+defineOptions({ inheritAttrs: false });
+
+const themeStore = useThemeStore();
+const attrs = useAttrs();
+
+/** 选项卡组件属性 */
+type Props = {
+	/** 选项卡数据列表 */
+	list?: any[];
+	/** 当前选中项索引 */
+	modelValue?: number;
+	/** 选项卡高度，单位为 rpx */
+	height?: number;
+	/** 选项卡文字大小，单位为 rpx */
+	fontSize?: number;
+	/** 选项卡容器宽度 */
+	swiperWidth?: string;
+	/** 选中项文字颜色 */
+	activeColor?: string;
+	/** 未选中项文字颜色 */
+	inactiveColor?: string;
+	/** 底部指示条宽度，单位为 rpx */
+	barWidth?: number;
+	/** 底部指示条颜色 */
+	barColor?: string;
+	/** 底部指示条高度，单位为 rpx */
+	barHeight?: number;
+	/** 选项卡之间的间距，单位为 rpx */
+	gutter?: number;
+	/** 组件层级 */
+	zIndex?: number;
+	/** 选项卡背景颜色 */
+	bgColor?: string;
+};
+
+const props = withDefaults(defineProps<Props>(), {
+	list: (): any[] => [],
+	modelValue: 0,
+	height: 30,
+	fontSize: 32,
+	swiperWidth: "100%",
+	activeColor: "",
+	inactiveColor: "",
+	barWidth: 60,
+	barColor: "",
+	barHeight: 6,
+	gutter: 40,
+	zIndex: 1,
+	bgColor: ""
+});
+
+const emit = defineEmits<{
+	(e: "update:modelValue", index: number): void;
+	(e: "change", payload: { index: number; data: any }): void;
+}>();
+
+const currentIndex = ref(props.modelValue);
+
+const rootClass = computed(() => {
+	return props.list.length == 0 ? "hs-tabs--empty" : "";
+});
+
+const itemStyle = computed(() => {
+	return {
+		paddingLeft: `${props.gutter / 2}rpx`,
+		paddingRight: `${props.gutter / 2}rpx`
+	};
+});
+
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		height: `${props.height}px`,
+		zIndex: props.zIndex,
+		backgroundColor: props.bgColor.length > 0 ? props.bgColor : palette["--hs-white"],
+		"--hs-tabs-active-color": props.activeColor.length > 0 ? props.activeColor : palette["--hs-primary"],
+		"--hs-tabs-inactive-color": props.inactiveColor.length > 0 ? props.inactiveColor : palette["--hs-text-main"],
+		"--hs-tabs-bar-color": props.barColor.length > 0 ? props.barColor : palette["--hs-primary"],
+		"--hs-tabs-bar-left": props.list.length > 0 ? `${((currentIndex.value + 0.5) * 100) / props.list.length}%` : "0%"
+	};
+});
+
+const barStyle = computed(() => {
+	return {
+		width: `${props.barWidth}rpx`,
+		height: `${props.barHeight}rpx`
+	};
+});
+
+function itemLabel(item: any): string {
+	return item != null ? `${item.label ?? ""}` : "";
+}
+
+const labelStyle = computed(() => {
+	return {
+		fontSize: `${props.fontSize}rpx`
+	};
+});
+
+function select(index: number) {
+	if (index < 0 || index >= props.list.length) return;
+	const item = props.list[index];
+	currentIndex.value = index;
+	emit("update:modelValue", currentIndex.value);
+	emit("change", { index, data: item });
+}
+
+defineExpose({ select });
+</script>
+
+<style>
+.hs-tabs {
+	position: relative;
+	width: 100%;
+	display: flex;
+	flex-direction: row;
+	align-items: flex-start;
+}
+.hs-tabs__scroll {
+	height: 100%;
+}
+.hs-tabs__items {
+	position: relative;
+	width: 100%;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+}
+.hs-tabs__item {
+	height: 100%;
+	flex: 1;
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	justify-content: center;
+}
+.hs-tabs__label {
+	text-align: center;
+}
+.hs-tabs__label--active {
+	font-weight: 700;
+	color: var(--hs-tabs-active-color);
+}
+.hs-tabs__label--normal {
+	color: var(--hs-tabs-inactive-color);
+}
+.hs-tabs__bar {
+	position: absolute;
+	left: var(--hs-tabs-bar-left);
+	bottom: 0;
+	transform: translateX(-50%);
+	border-radius: 20rpx;
+	background-color: var(--hs-tabs-bar-color);
+	transition-property: left;
+	transition-duration: 200ms;
+}
+</style>

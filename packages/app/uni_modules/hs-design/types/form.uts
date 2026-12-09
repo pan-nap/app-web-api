@@ -1,14 +1,25 @@
+/** 单个表单项校验规则 */
 export type FormRule = {
+	/** 是否必填 */
 	required?: boolean;
+	/** 校验失败提示 */
 	message: string;
+	/** 正则校验规则 */
 	pattern?: RegExp;
+	/** 自定义校验函数 */
 	validator?: (val: any) => boolean;
 };
+
+/** 表单项字段名到校验规则的映射 */
 export type FormRules = Record<string, FormRule[]>;
 
+/** 表单项注册上下文 */
 export type ItemCtx = {
+	/** 字段名 */
 	prop: string;
+	/** 执行当前字段校验 */
 	validate: () => boolean;
+	/** 清除当前字段错误提示 */
 	clearError: () => void;
 };
 
@@ -17,9 +28,14 @@ export type FormContext = {
 	getRules: () => FormRules;
 	/** 返回原始值（可能是 number/boolean），由调用方判断空值，不再一律当 string */
 	getValue: (prop: string) => any;
+	/** 注册表单项 */
 	registerItem: (ctx: ItemCtx) => void;
+	/** 注销表单项 */
 	unRegisterItem: (prop: string) => void;
 };
+
+/** 表单项对外上下文 */
 export type FormItemContext = {
+	/** 执行当前字段校验 */
 	validate: () => boolean;
 };

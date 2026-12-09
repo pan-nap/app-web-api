@@ -1,29 +1,37 @@
 // ========== hs-trtc UTS插件 - iOS平台入口 ==========
 // iOS 暂未实现，所有方法返回空值
 
-export const CallStatusConst = {
-	Idle: 0,
-	Connecting: 1,
-	Connected: 2,
-	Disconnected: 3
-};
+export class CallStatusConst {
+	static Idle: number = 0;
+	static Connecting: number = 1;
+	static Connected: number = 2;
+	static Disconnected: number = 3;
+}
 
 export type CallStatus = number;
 
 export type TrtcConfig = {
+	/** 腾讯云 TRTC 应用标识 */
 	sdkAppId: number;
+	/** 进房用户标识 */
 	userId: string;
+	/** 进房用户签名 */
 	userSig: string;
+	/** 音视频房间标识 */
 	roomId: string;
 };
 
 export type RemoteUserInfo = {
+	/** 远端用户标识 */
 	userId: string;
+	/** 是否已发布视频流 */
 	hasVideo: boolean;
+	/** 是否已发布音频流 */
 	hasAudio: boolean;
 };
 
 export type VideoViewTag = {
+	/** 视频视图用途：本地或远端 */
 	type: "local" | "remote";
 };
 

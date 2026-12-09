@@ -4,90 +4,92 @@
 	</view>
 </template>
 
-<script setup>
-import type { FormContext, FormRules, ItemCtx } from '../../types/form.uts'
+<script setup lang="ts">
+import type { FormContext, FormRules, ItemCtx } from "../../types/form.uts";
 
+/** 表单组件属性 */
 type Props = {
-  model?: any
-  rules?: FormRules
-}
+	/** 表单绑定数据 */
+	model?: any;
+	/** 表单校验规则 */
+	rules?: FormRules;
+};
 
 // props
-const props = defineProps<Props>()
+const props = defineProps<Props>();
 
 // 子项收集：不参与模板渲染，用普通数组即可（蒸汽模式下少一层响应式代理）
-const itemCtxList: ItemCtx[] = []
+const itemCtxList: ItemCtx[] = [];
 
 // 注册/注销子项：同 prop 重复注册时原地替换，保证校验顺序和 DOM 顺序一致
 const registerItem = (ctx: ItemCtx) => {
-  const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === ctx.prop)
-  if (index >= 0) {
-    itemCtxList[index] = ctx
-  } else {
-    itemCtxList.push(ctx)
-  }
-}
+	const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === ctx.prop);
+	if (index >= 0) {
+		itemCtxList[index] = ctx;
+	} else {
+		itemCtxList.push(ctx);
+	}
+};
 const unRegisterItem = (prop: string) => {
-  if (prop.length == 0) {
-    return
-  }
-  const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === prop)
-  if (index >= 0) {
-    itemCtxList.splice(index, 1)
-  }
-}
+	if (prop.length == 0) {
+		return;
+	}
+	const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === prop);
+	if (index >= 0) {
+		itemCtxList.splice(index, 1);
+	}
+};
 
 // 全局校验：reject 时带上未通过的字段，避免调用方 catch 到 undefined
 const validate = (): Promise<void> => {
-  const failed: string[] = []
-  itemCtxList.forEach((item: ItemCtx): void => {
-    if (!item.validate()) {
-      failed.push(item.prop)
-    }
-  })
-  if (failed.length == 0) {
-    return Promise.resolve()
-  }
-  return Promise.reject(new Error('表单校验未通过：' + failed.join('、')))
-}
+	const failed: string[] = [];
+	itemCtxList.forEach((item: ItemCtx): void => {
+		if (!item.validate()) {
+			failed.push(item.prop);
+		}
+	});
+	if (failed.length == 0) {
+		return Promise.resolve();
+	}
+	return Promise.reject(new Error("表单校验未通过：" + failed.join("、")));
+};
 
 // 蒸汽模式逻辑层就是 js，直接按普通对象取值，不再 JSON 深拷整个 model
 const getValue = (prop: string): any => {
-  if (prop.length == 0) {
-    return null
-  }
-  const model = props.model
-  if (model == null) {
-    return null
-  }
-  return (model as Record<string, any>)[prop]
-}
+	if (prop.length == 0) {
+		return null;
+	}
+	const model = props.model;
+	if (model == null) {
+		return null;
+	}
+	return (model as Record<string, any>)[prop];
+};
 
 // 清空全部错误
 const clearValidate = () => {
-  itemCtxList.forEach((item: ItemCtx): void => item.clearError())
-}
+	itemCtxList.forEach((item: ItemCtx): void => item.clearError());
+};
 
 // rules 每次现取：不能在 setup 期做快照，否则父页面改了 rules 不生效
 const getRules = (): FormRules => {
-  const rules = props.rules
-  if (rules == null) {
-    return {} as FormRules
-  }
-  return rules as FormRules
-}
+	const rules = props.rules;
+	if (rules == null) {
+		return {} as FormRules;
+	}
+	return rules as FormRules;
+};
 
 // 注入给子组件
 const formContext: FormContext = {
-  getRules,
-  getValue,
-  registerItem,
-  unRegisterItem
-}
+	getRules,
+	getValue,
+	registerItem,
+	unRegisterItem
+};
 
-provide('hsForm', formContext)
+provide("hsForm", formContext);
 
 // 暴露实例方法
-defineExpose({ validate, clearValidate })
+defineExpose({ validate, clearValidate });
 </script>
-<style></style>

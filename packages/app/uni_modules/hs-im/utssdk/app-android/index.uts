@@ -3,50 +3,79 @@
 // 底层使用 Kotlin 桥接类 IMBridge
 
 import { IMBridge } from "hs.im";
-import Context from "android.content.Context";
 import { UTSAndroid } from "io.dcloud.uts";
 
 // ========== 消息类型常量 ==========
 
-export const MessageType = {
-	Text: 0,
-	Image: 1,
-	Video: 2,
-	Voice: 3,
-	Custom: 4
-};
+export class MessageType {
+	static Text: number = 0;
+	static Image: number = 1;
+	static Video: number = 2;
+	static Voice: number = 3;
+	static Custom: number = 4;
+}
 
 // ========== 类型定义 ==========
 
 export type IMLoginConfig = {
+	/** 腾讯云 IM 应用标识 */
 	sdkAppId: number;
+	/** 登录用户标识 */
 	userId: string;
+	/** 登录用户签名 */
 	userSig: string;
 };
 
 export type ChatMessage = {
+	/** 消息标识 */
 	msgId: string;
+	/** 发送者用户标识 */
 	sender: string;
+	/** 消息类型 */
 	type: number;
+	/** 文本内容或消息摘要 */
 	text: string;
+	/** 图片、语音、视频路径或自定义数据 */
 	extra: string;
+	/** 消息扩展数据 */
+	extension?: string;
+	/** 消息时间戳 */
 	timestamp: number;
+	/** 是否由当前用户发送 */
 	isSelf: boolean;
 };
 
+export type C2CConversation = {
+	/** 会话标识，C2C 场景为对方用户标识 */
+	conversationId: string;
+	/** 会话头像 */
+	avatar: string;
+	/** 会话昵称 */
+	nickname: string;
+	/** 最近一条消息 */
+	lastMessage: ChatMessage;
+	/** 最近消息时间戳 */
+	lastMessageTime: number;
+	/** 未读消息数 */
+	unreadCount: number;
+};
+
 export type IMMessageListResult = {
+	/** 当前页消息列表 */
 	messages: ChatMessage[];
+	/** 消息总数或服务端返回的总量 */
 	total: number;
+	/** 错误信息，成功时为空字符串 */
 	error: string;
 };
 
 // ========== 连接状态常量 ==========
 
-export const IMStatusConst = {
-	Disconnected: 0,
-	Connecting: 1,
-	Connected: 2
-};
+export class IMStatusConst {
+	static Disconnected: number = 0;
+	static Connecting: number = 1;
+	static Connected: number = 2;
+}
 
 // ========== 内部状态 ==========
 
@@ -61,6 +90,56 @@ let _onLoginStatusChange: ((status: number) => void) | null = null;
 let _onMessageReceived: ((msg: ChatMessage) => void) | null = null;
 let _onMessageRevoked: ((msgId: string) => void) | null = null;
 let _onError: ((code: number, msg: string) => void) | null = null;
+let _onMessageSendSuccess: ((tempMsgId: string, realMsgId: string) => void) | null = null;
+let _onMessageSendFailed: ((tempMsgId: string, code: number, msg: string) => void) | null = null;
+let _onC2CConversationChanged: ((conversation: C2CConversation) => void) | null = null;
+let _onC2CConversationRemoved: ((conversationId: string) => void) | null = null;
+
+function createChatMessage(
+	msgId: string,
+	sender: string,
+	type: Int,
+	text: string,
+	extra: string,
+	extension: string,
+	ts: Long,
+	isSelf: boolean
+): ChatMessage {
+	return {
+		msgId: msgId,
+		sender: sender,
+		type: type as number,
+		text: text,
+		extra: extra,
+		extension: extension,
+		timestamp: ts as number,
+		isSelf: isSelf
+	};
+}
+
+function createC2CConversation(
+	conversationId: string,
+	avatar: string,
+	nickname: string,
+	msgId: string,
+	sender: string,
+	type: Int,
+	text: string,
+	extra: string,
+	extension: string,
+	ts: Long,
+	isSelf: boolean,
+	unreadCount: Int
+): C2CConversation {
+	return {
+		conversationId: conversationId,
+		avatar: avatar,
+		nickname: nickname,
+		lastMessage: createChatMessage(msgId, sender, type, text, extra, extension, ts, isSelf),
+		lastMessageTime: ts as number,
+		unreadCount: unreadCount as number
+	};
+}
 
 function triggerLoginStatus(status: number): void {
 	_loginStatus = status;
@@ -71,6 +150,11 @@ function triggerLoginStatus(status: number): void {
 function triggerError(code: number, msg: string): void {
 	const cb = _onError;
 	if (cb != null) cb(code, msg);
+}
+
+function triggerSendFailed(tempMsgId: string, code: number, msg: string): void {
+	const cb = _onMessageSendFailed;
+	if (cb != null) cb(tempMsgId, code, msg);
 }
 
 // ========== Android 辅助函数 ==========
@@ -107,20 +191,20 @@ function registerNativeCallbacks(): void {
 		triggerLoginStatus(0);
 	});
 
-	IMBridge.setOnMessageReceived(function (msgId: string, sender: string, type: Int, text: string, extra: string, ts: Long, isSelf: boolean): void {
+	IMBridge.setOnMessageReceived(function (
+		msgId: string,
+		sender: string,
+		type: Int,
+		text: string,
+		extra: string,
+		extension: string,
+		ts: Long,
+		isSelf: boolean
+	): void {
 		console.log("IM SDK 回调: 收到消息 from=" + sender + ", type=" + type + ", text=" + text);
 		const cb = _onMessageReceived;
 		if (cb != null) {
-			const msg: ChatMessage = {
-				msgId: msgId,
-				sender: sender,
-				type: type as number,
-				text: text,
-				extra: extra,
-				timestamp: ts as number,
-				isSelf: isSelf
-			};
-			cb(msg);
+			cb(createChatMessage(msgId, sender, type, text, extra, extension, ts, isSelf));
 		}
 	});
 
@@ -132,6 +216,38 @@ function registerNativeCallbacks(): void {
 
 	IMBridge.setOnMessageSendSuccess(function (tempMsgId: string, realMsgId: string): void {
 		console.log("IM SDK 回调: 消息发送成功 tempMsgId=" + tempMsgId + ", realMsgId=" + realMsgId);
+		const cb = _onMessageSendSuccess;
+		if (cb != null) cb(tempMsgId, realMsgId);
+	});
+
+	IMBridge.setOnMessageSendFailed(function (tempMsgId: string, code: Int, msg: string): void {
+		console.log("IM SDK 回调: 消息发送失败 tempMsgId=" + tempMsgId + ", code=" + code + ", msg=" + msg);
+		triggerSendFailed(tempMsgId, code as number, msg);
+	});
+
+	IMBridge.setOnC2CConversationChanged(function (
+		conversationId: string,
+		avatar: string,
+		nickname: string,
+		msgId: string,
+		sender: string,
+		type: Int,
+		text: string,
+		extra: string,
+		extension: string,
+		ts: Long,
+		isSelf: boolean,
+		unreadCount: Int
+	): void {
+		const cb = _onC2CConversationChanged;
+		if (cb != null) {
+			cb(createC2CConversation(conversationId, avatar, nickname, msgId, sender, type, text, extra, extension, ts, isSelf, unreadCount));
+		}
+	});
+
+	IMBridge.setOnC2CConversationRemoved(function (conversationId: string): void {
+		const cb = _onC2CConversationRemoved;
+		if (cb != null) cb(conversationId);
 	});
 
 	IMBridge.setOnKickedOffline(function (): void {
@@ -177,7 +293,7 @@ function nativeLogin(config: IMLoginConfig): void {
 		_loginUserSig = config.userSig;
 		IMBridge.login(config.userId, config.userSig);
 		console.log("IM: login API 调用成功, userId=" + config.userId);
-	} catch (e: any) {
+	} catch (e) {
 		const errMsg = e != null ? e.toString() : "未知错误";
 		console.error("IM: 登录失败 - " + errMsg);
 		triggerError(-1, errMsg);
@@ -190,7 +306,7 @@ function nativeLogout(): void {
 		if (!IMBridge.isInitialized()) return;
 		IMBridge.logout();
 		console.log("IM: logout API 调用成功");
-	} catch (e: any) {
+	} catch (e) {
 		console.error("IM: 登出失败 - " + (e != null ? e.toString() : ""));
 	}
 }
@@ -198,20 +314,76 @@ function nativeLogout(): void {
 // ========== 对外服务 ==========
 
 export class IMService {
+	@UTSJS.keepAlive
 	static onLoginStatusChange(callback: (status: number) => void): void {
 		_onLoginStatusChange = callback;
 	}
 
+	@UTSJS.keepAlive
 	static onMessageReceived(callback: (msg: ChatMessage) => void): void {
 		_onMessageReceived = callback;
 	}
 
+	@UTSJS.keepAlive
 	static onMessageRevoked(callback: (msgId: string) => void): void {
 		_onMessageRevoked = callback;
 	}
 
+	@UTSJS.keepAlive
 	static onError(callback: (code: number, msg: string) => void): void {
 		_onError = callback;
+	}
+
+	@UTSJS.keepAlive
+	static onMessageSendSuccess(callback: (tempMsgId: string, realMsgId: string) => void): void {
+		_onMessageSendSuccess = callback;
+	}
+
+	@UTSJS.keepAlive
+	static onMessageSendFailed(callback: (tempMsgId: string, code: number, msg: string) => void): void {
+		_onMessageSendFailed = callback;
+	}
+
+	@UTSJS.keepAlive
+	static onC2CConversationChanged(callback: (conversation: C2CConversation) => void): void {
+		_onC2CConversationChanged = callback;
+	}
+
+	@UTSJS.keepAlive
+	static onC2CConversationRemoved(callback: (conversationId: string) => void): void {
+		_onC2CConversationRemoved = callback;
+	}
+
+	static offLoginStatusChange(): void {
+		_onLoginStatusChange = null;
+	}
+
+	static offMessageReceived(): void {
+		_onMessageReceived = null;
+	}
+
+	static offMessageRevoked(): void {
+		_onMessageRevoked = null;
+	}
+
+	static offError(): void {
+		_onError = null;
+	}
+
+	static offMessageSendSuccess(): void {
+		_onMessageSendSuccess = null;
+	}
+
+	static offMessageSendFailed(): void {
+		_onMessageSendFailed = null;
+	}
+
+	static offC2CConversationChanged(): void {
+		_onC2CConversationChanged = null;
+	}
+
+	static offC2CConversationRemoved(): void {
+		_onC2CConversationRemoved = null;
 	}
 
 	static login(config: IMLoginConfig): void {
@@ -229,26 +401,41 @@ export class IMService {
 
 	static sendTextMessage(toUserId: string, text: string): string {
 		if (!_isLogined) {
-			console.error("IM: 未登录");
+			triggerSendFailed("", -1, "未登录");
 			return "";
 		}
-		return IMBridge.sendTextMessage(toUserId, text);
+		try {
+			return IMBridge.sendTextMessage(toUserId, text);
+		} catch (e) {
+			triggerSendFailed("", -1, e.toString());
+			return "";
+		}
 	}
 
 	static sendImageMessage(toUserId: string, imagePath: string): string {
 		if (!_isLogined) {
-			console.error("IM: 未登录");
+			triggerSendFailed("", -1, "未登录");
 			return "";
 		}
-		return IMBridge.sendImageMessage(toUserId, imagePath);
+		try {
+			return IMBridge.sendImageMessage(toUserId, imagePath);
+		} catch (e) {
+			triggerSendFailed("", -1, e.toString());
+			return "";
+		}
 	}
 
 	static sendVideoMessage(toUserId: string, videoPath: string, videoType: number, duration: number, snapshotPath: string): string {
 		if (!_isLogined) {
-			console.error("IM: 未登录");
+			triggerSendFailed("", -1, "未登录");
 			return "";
 		}
-		return IMBridge.sendVideoMessage(toUserId, videoPath, videoType as Int, duration as Int, snapshotPath);
+		try {
+			return IMBridge.sendVideoMessage(toUserId, videoPath, videoType.toInt(), duration.toInt(), snapshotPath);
+		} catch (e) {
+			triggerSendFailed("", -1, e.toString());
+			return "";
+		}
 	}
 
 	static getLastVideoSnapshotPath(): string {
@@ -257,18 +444,69 @@ export class IMService {
 
 	static sendVoiceMessage(toUserId: string, voicePath: string, duration: number): string {
 		if (!_isLogined) {
-			console.error("IM: 未登录");
+			triggerSendFailed("", -1, "未登录");
 			return "";
 		}
-		return IMBridge.sendVoiceMessage(toUserId, voicePath, duration as Int);
+		try {
+			return IMBridge.sendVoiceMessage(toUserId, voicePath, duration.toInt());
+		} catch (e) {
+			triggerSendFailed("", -1, e.toString());
+			return "";
+		}
 	}
 
 	static sendCustomMessage(toUserId: string, data: string, desc: string, extension: string): string {
 		if (!_isLogined) {
-			console.error("IM: 未登录");
+			triggerSendFailed("", -1, "未登录");
 			return "";
 		}
-		return IMBridge.sendCustomMessage(toUserId, data, desc, extension);
+		try {
+			return IMBridge.sendCustomMessage(toUserId, data, desc, extension);
+		} catch (e) {
+			triggerSendFailed("", -1, e.toString());
+			return "";
+		}
+	}
+
+	static getC2CConversationList(callback: (conversations: Array<C2CConversation>, error: string) => void): void {
+		if (!_isLogined) {
+			callback([], "未登录");
+			return;
+		}
+		const conversations: Array<C2CConversation> = [];
+		IMBridge.getC2CConversationList(
+			function (
+				conversationId: string,
+				avatar: string,
+				nickname: string,
+				msgId: string,
+				sender: string,
+				type: Int,
+				text: string,
+				extra: string,
+				extension: string,
+				ts: Long,
+				isSelf: boolean,
+				unreadCount: Int
+			): void {
+				conversations.push(
+					createC2CConversation(conversationId, avatar, nickname, msgId, sender, type, text, extra, extension, ts, isSelf, unreadCount)
+				);
+			},
+			function (error: string): void {
+				callback(conversations, error);
+			}
+		);
+	}
+
+	static updateC2CConversationProfile(conversationId: string, avatar: string, nickname: string): boolean {
+		if (!_isLogined) return false;
+		return IMBridge.updateC2CConversationProfile(conversationId, avatar, nickname);
+	}
+
+	static deleteC2CConversation(conversationId: string): boolean {
+		if (!_isLogined) return false;
+		return IMBridge.deleteC2CConversation(conversationId);
 	}
 
 	static getC2CMessageList(
@@ -284,10 +522,10 @@ export class IMService {
 		const msgs: Array<ChatMessage> = [];
 		IMBridge.getC2CMessageList(
 			peerUserId,
-			count as Int,
+			count.toInt(),
 			lastMsgId,
-			function (msgId: string, sender: string, type: Int, text: string, extra: string, ts: Long, isSelf: boolean): void {
-				msgs.push({ msgId, sender, type: type as number, text, extra, timestamp: ts as number, isSelf });
+			function (msgId: string, sender: string, type: Int, text: string, extra: string, extension: string, ts: Long, isSelf: boolean): void {
+				msgs.push(createChatMessage(msgId, sender, type, text, extra, extension, ts, isSelf));
 			},
 			function (total: Int, error: string): void {
 				if (error.length > 0) {
@@ -307,9 +545,9 @@ export class IMService {
 		const msgs: Array<ChatMessage> = [];
 		IMBridge.loadMessages(
 			peerUserId,
-			count as Int,
-			function (msgId: string, sender: string, type: Int, text: string, extra: string, ts: Long, isSelf: boolean): void {
-				msgs.push({ msgId, sender, type: type as number, text, extra, timestamp: ts as number, isSelf });
+			count.toInt(),
+			function (msgId: string, sender: string, type: Int, text: string, extra: string, extension: string, ts: Long, isSelf: boolean): void {
+				msgs.push(createChatMessage(msgId, sender, type, text, extra, extension, ts, isSelf));
 			},
 			function (totalCount: Int, error: string): void {
 				if (error.length > 0) {
@@ -361,6 +599,15 @@ export class IMService {
 		_loginUserId = "";
 		_loginUserSig = "";
 		_loginSdkAppId = 0;
+		_loginStatus = 0;
 		triggerLoginStatus(0);
+		_onLoginStatusChange = null;
+		_onMessageReceived = null;
+		_onMessageRevoked = null;
+		_onError = null;
+		_onMessageSendSuccess = null;
+		_onMessageSendFailed = null;
+		_onC2CConversationChanged = null;
+		_onC2CConversationRemoved = null;
 	}
 }

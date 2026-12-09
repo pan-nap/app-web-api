@@ -1,31 +1,36 @@
 <template>
-	<view class="hs-empty" :style="rootStyle">
+	<view
+		class="hs-empty"
+		:style="rootStyle"
+	>
 		<text class="hs-empty__text">{{ text }}</text>
 	</view>
 </template>
 
-<script setup>
-import { hsTheme, hsDarkTheme } from '../../theme.js'
-import { useThemeStore } from '../../store/theme.uts'
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
 
-const themeStore = useThemeStore()
+const themeStore = useThemeStore();
 
 // 参考 hs-button：根节点只定义空状态自身需要的组件级变量，值从色板按亮/暗取字面量
 const rootStyle = computed(() => {
-	const palette = themeStore.isDark ? hsDarkTheme : hsTheme
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
 	return {
-		'--hs-empty-text-color': palette['--hs-text-sub']
-	}
-})
+		"--hs-empty-text-color": palette["--hs-text-sub"]
+	};
+});
 
 // 空状态占位（替代原 uv-empty / hs-empty 简化版），列表无数据时占满剩余空间居中提示
+/** 空状态组件属性 */
 type Props = {
-	text?: string
-}
+	/** 空状态提示文字 */
+	text?: string;
+};
 
 withDefaults(defineProps<Props>(), {
-	text: '暂无数据'
-})
+	text: "暂无数据"
+});
 </script>
 
 <style>

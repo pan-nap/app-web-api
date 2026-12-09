@@ -1,0 +1,191 @@
+<template>
+	<view
+		class="hs-number-box"
+		:class="rootClass"
+		:style="rootStyle"
+		v-bind="attrs"
+	>
+		<view
+			class="hs-number-box__minus"
+			:class="minusClass"
+			@tap="changeBy(-props.step)"
+		>
+			<text class="hs-number-box__symbol">−</text>
+		</view>
+		<input
+			class="hs-number-box__input"
+			type="number"
+			:value="inputValue"
+			:disabled="props.disabled"
+			@input="onInput"
+			@blur="onBlur"
+		/>
+		<view
+			class="hs-number-box__plus"
+			:class="plusClass"
+			@tap="changeBy(props.step)"
+		>
+			<text class="hs-number-box__symbol">+</text>
+		</view>
+	</view>
+</template>
+
+<script setup lang="ts">
+import { hsTheme, hsDarkTheme } from "../../theme.js";
+import { useThemeStore } from "../../store/theme.uts";
+import type { FormItemContext } from "../../types/form.uts";
+
+defineOptions({ inheritAttrs: false });
+
+const themeStore = useThemeStore();
+const attrs = useAttrs();
+const formItem = inject<FormItemContext | null>("hsFormItem", null);
+
+/** 数字输入框组件属性 */
+type Props = {
+	/** 当前数值 */
+	modelValue?: number;
+	/** 允许的最小值 */
+	min?: number;
+	/** 允许的最大值 */
+	max?: number;
+	/** 每次增减的步长 */
+	step?: number;
+	/** 是否禁用数字输入 */
+	disabled?: boolean;
+};
+
+const props = withDefaults(defineProps<Props>(), {
+	modelValue: 0,
+	min: 0,
+	max: Number.MAX_VALUE,
+	step: 1,
+	disabled: false
+});
+
+const emit = defineEmits<{
+	(e: "update:modelValue", value: number): void;
+	(e: "change", value: number): void;
+}>();
+
+const inputValue = ref(props.modelValue);
+const draftValue = ref(`${props.modelValue}`);
+
+const stepValue = computed(() => {
+	return props.step > 0 ? props.step : 1;
+});
+
+const rootClass = computed(() => {
+	return props.disabled ? "hs-number-box--disabled" : "";
+});
+
+const minusClass = computed(() => {
+	return props.disabled || inputValue.value <= props.min ? "hs-number-box__minus--disabled" : "";
+});
+
+const plusClass = computed(() => {
+	return props.disabled || inputValue.value >= props.max ? "hs-number-box__plus--disabled" : "";
+});
+
+const rootStyle = computed(() => {
+	const palette = themeStore.isDark ? hsDarkTheme : hsTheme;
+	return {
+		"--hs-number-box-bg-color": palette["--hs-gray"],
+		"--hs-number-box-input-bg-color": palette["--hs-white"],
+		"--hs-number-box-text-color": palette["--hs-text-main"],
+		"--hs-number-box-disabled-bg-color": palette["--hs-gray"]
+	};
+});
+
+watch(
+	() => props.modelValue,
+	(value: number) => {
+		if (value != inputValue.value) {
+			inputValue.value = value;
+			draftValue.value = `${value}`;
+		}
+	}
+);
+
+function normalize(value: number): number {
+	const safeValue = isFinite(value) ? value : props.min;
+	const step = stepValue.value;
+	const offset = Math.round((safeValue - props.min) / step) * step;
+	const rounded = Number((props.min + offset).toFixed(8));
+	return Math.min(props.max, Math.max(props.min, rounded));
+}
+
+function commit(value: number) {
+	const nextValue = normalize(value);
+	inputValue.value = nextValue;
+	draftValue.value = `${nextValue}`;
+	emit("update:modelValue", nextValue);
+	emit("change", nextValue);
+	const context = formItem;
+	if (context != null) {
+		context.validate();
+	}
+}
+
+function changeBy(step: number) {
+	if (props.disabled) return;
+	if ((step < 0 && inputValue.value <= props.min) || (step > 0 && inputValue.value >= props.max)) return;
+	commit(inputValue.value + step);
+}
+
+function onInput(event: UniInputEvent) {
+	draftValue.value = event.detail.value;
+}
+
+function onBlur() {
+	const value = Number(draftValue.value);
+	commit(draftValue.value.length == 0 || !isFinite(value) ? props.min : value);
+}
+
+defineExpose({
+	setValue: (value: number): void => commit(value),
+	getValue: (): number => inputValue.value
+});
+</script>
+
+<style>
+.hs-number-box {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	width: 180rpx;
+	height: 50rpx;
+	border-radius: 6rpx;
+	background-color: var(--hs-number-box-bg-color);
+}
+.hs-number-box__minus,
+.hs-number-box__plus {
+	width: 50rpx;
+	height: 50rpx;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+.hs-number-box__symbol {
+	font-size: 32rpx;
+	color: var(--hs-number-box-text-color);
+}
+.hs-number-box__minus--disabled,
+.hs-number-box__plus--disabled {
+	opacity: 0.4;
+}
+.hs-number-box__input {
+	flex: 1;
+	width: 80rpx;
+	height: 50rpx;
+	padding: 0;
+	text-align: center;
+	font-size: 26rpx;
+	color: var(--hs-number-box-text-color);
+	background-color: var(--hs-number-box-input-bg-color);
+}
+.hs-number-box--disabled {
+	opacity: 0.6;
+}
+</style>

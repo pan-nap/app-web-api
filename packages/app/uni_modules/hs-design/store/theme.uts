@@ -1,8 +1,28 @@
 import { defineStore } from "pinia";
 import { hsThemeStyle, hsDarkThemeStyle } from "../theme.js";
+import pagesJson from "../../../pages.json";
 
 // 主题模式持久化键（仅存模式字符串，无需过期/JSON 包装，直接用 uni storage）
 const THEME_MODE_KEY = "HS_THEME_MODE";
+
+// 与 pages.json tabBar.list 的 pagePath 一致，用于判断当前页是否 tabBar 页
+const TAB_BAR_ROUTES = pagesJson?.tabBar?.list?.map((i) => i.pagePath) || [];
+
+/**
+ * 随主题切换 tabBar 整体配色（setTabBarStyle 作用于全局原生 tabBar，Android Vapor 5.22+）
+ *
+ * 暗黑色对齐 hs-design 暗色板：sub #a3a6ad / main #e5eaf3 / 卡片底 #141414；
+ * borderStyle 仅支持 black/white，亮色白底用 white、暗色深底用 black。
+ */
+function applyTabBarStyles(dark: boolean) {
+	uni.setTabBarStyle({
+		color: dark ? "#a3a6ad" : "#4D4D4D",
+		selectedColor: dark ? "#e5eaf3" : "#3C3C3C",
+		backgroundColor: dark ? "#141414" : "#ffffff",
+		borderStyle: dark ? "black" : "white",
+		fail: () => {}
+	});
+}
 
 /**
  * hs-design 主题 store（暗黑模式单一状态源，与组件库强相关，随库分发）
@@ -25,15 +45,15 @@ const THEME_MODE_KEY = "HS_THEME_MODE";
  * 首个页面渲染即完成初始化，无需在 App.uvue 再挂一遍。
  */
 export const useThemeStore = defineStore("hsTheme", () => {
-	// 用户设置：light / dark / auto（UTS 不支持字符串字面量联合类型，用 string + 校验）
-	const mode = ref<string>("auto");
+	// 用户设置：light / dark / auto
+	const mode = ref("auto");
 	const storedMode = uni.getStorageSync(THEME_MODE_KEY);
 	if (storedMode == "light" || storedMode == "dark" || storedMode == "auto") {
 		mode.value = storedMode as string;
 	}
 
 	// 系统/宿主主题（auto 模式的跟随目标）
-	const systemTheme = ref<string>("light");
+	const systemTheme = ref("light");
 	// #ifdef APP
 	systemTheme.value = uni.getDeviceInfo().osTheme ?? "light";
 	uni.onOsThemeChange((res: OsThemeChangeResult) => {
@@ -47,27 +67,64 @@ export const useThemeStore = defineStore("hsTheme", () => {
 	});
 	// #endif
 
-	const isDark = computed<boolean>((): boolean => {
+	const isDark = computed(() => {
 		return mode.value == "dark" || (mode.value == "auto" && systemTheme.value == "dark");
 	});
 
+	// 状态栏前景色随 isDark 自动同步（当前页）：主题切换发生在页面停留期间时立即生效；
+	// 切换到新页面时 isDark 未变不会触发，需由页面（hs-screen onPageShow）调 syncThemeToNative 重设
+	// 注：watch 的 immediate 回调在 store setup 期间同步执行，此处直接用局部 isDark，不可调 syncThemeToNative（会递归取尚未注册的 store）
+	// #ifdef APP-ANDROID
+	watch(
+		isDark,
+		(dark: boolean) => {
+			uni.setNavigationBarColor({ frontColor: dark ? "#ffffff" : "#000000" });
+		},
+		{ immediate: true }
+	);
+	// #endif
+
 	// 当前主题的全量变量串（页面根节点 / 弹层 / 存量组件挂载用）
-	const themeStyle = computed<string>((): string => {
+	const themeStyle = computed<string>(() => {
 		return isDark.value ? hsDarkThemeStyle : hsThemeStyle;
 	});
 
 	/** 切换主题模式：light / dark / auto，持久化并同步 App 原生主题 */
-	function setMode(m: string): void {
+	function setMode(m: string) {
 		if (m != "light" && m != "dark" && m != "auto") {
 			return;
 		}
 		mode.value = m;
 		uni.setStorageSync(THEME_MODE_KEY, m);
 		// #ifdef APP
-		// 同步 appTheme：框架自带 UI（showModal/showActionSheet 等）与 theme.json 页面样式跟随
+		// 同步 appTheme：框架自带 UI（showModal/showActionSheet 等）样式跟随（本项目未建 theme.json，tabBar 配色走 setTabBarStyle）
 		uni.setAppTheme({ theme: m });
 		// #endif
 	}
 
 	return { mode, systemTheme, isDark, themeStyle, setMode };
 });
+
+/**
+ * 按当前主题重新同步原生 UI（由 hs-screen 在 onPageShow 中调用），含两部分：
+ *
+ * - 状态栏前景色（时间/电量/WiFi 图标）：浅色深色图标(#000000)，暗黑浅色图标(#ffffff)。
+ *   setNavigationBarColor 只作用于当前页，新建/切入页面后需重新调用；
+ *   仅 Android 支持经 frontColor 设置状态栏前景，iOS 暂不支持。
+ * - tabBar 配色：与状态栏不同，setTabBarStyle 作用于全局共享的原生 tabBar，不存在「只作用当前页」
+ *   问题，这里只是兜底：冷启动 store 初始化早于 tabbar 创建时，watch immediate 调失败（errCode 100）。
+ *   非 tabBar 页跳过，避免每页刷 errCode 100。
+ *
+ * 注：页面停留期间的主题切换由 store 内 isDark 的两个 watch 兼顾，本函数只负责切入页面时刷新。
+ */
+export function syncThemeToNative(): void {
+	const dark = useThemeStore().isDark;
+	// #ifdef APP-ANDROID
+	uni.setNavigationBarColor({ frontColor: dark ? "#ffffff" : "#000000" });
+	// #endif
+	const pages = getCurrentPages();
+	const route = pages.length > 0 ? pages[pages.length - 1].route : "";
+	if (TAB_BAR_ROUTES.some((r: string) => route.endsWith(r))) {
+		applyTabBarStyles(dark);
+	}
+}

@@ -1,6 +1,5 @@
 // ========== hs-trtc UTS插件 - Android平台入口 ==========
-// 基于腾讯 TRTC SDK Android 封装
-// 底层使用 Kotlin 桥接类 TRTCBridge
+// 基于腾讯 TRTC SDK Android 封装，底层使用 Kotlin 桥接类 TRTCBridge
 
 import { TRTCBridge } from "hs.trtc";
 import Context from "android.content.Context";
@@ -9,57 +8,94 @@ import { UTSAndroid } from "io.dcloud.uts";
 // ========== 类型定义 ==========
 
 export type TrtcConfig = {
+	/** 腾讯云 TRTC 应用标识 */
 	sdkAppId: number;
+	/** 进房用户标识 */
 	userId: string;
+	/** 进房用户签名 */
 	userSig: string;
+	/** 音视频房间标识 */
 	roomId: number;
 };
 
-export const CallStatusConst = {
-	Idle: 0,
-	Connecting: 1,
-	Connected: 2,
-	Disconnected: 3
-};
+export class CallStatusConst {
+	static Idle: number = 0;
+	static Connecting: number = 1;
+	static Connected: number = 2;
+	static Disconnected: number = 3;
+}
 
 export type CallStatus = number;
 
+const CALL_STATUS_IDLE: number = 0;
+const CALL_STATUS_CONNECTING: number = 1;
+const CALL_STATUS_CONNECTED: number = 2;
+const CALL_STATUS_DISCONNECTED: number = 3;
+
 export type RemoteUserInfo = {
+	/** 远端用户标识 */
 	userId: string;
+	/** 是否已发布视频流 */
 	hasVideo: boolean;
+	/** 是否已发布音频流 */
 	hasAudio: boolean;
 };
 
 export type VideoViewTag = {
-	type: "local" | "remote";
+	/** 视频视图用途，如 local 或 remote */
+	type: string;
 };
 
 // ========== 内部状态 ==========
 
-let _currentStatus: number = 0;
+let _currentStatus: CallStatus = CALL_STATUS_IDLE;
 let _localCameraOn: boolean = true;
 let _localMicOn: boolean = true;
 let _onStatusChange: ((status: CallStatus) => void) | null = null;
 let _onError: ((code: number, msg: string) => void) | null = null;
-let _callbacksRegistered: boolean = false;
-
 let _onRemoteUserEnter: ((userId: string) => void) | null = null;
 let _onRemoteUserLeave: ((userId: string) => void) | null = null;
 let _onUserVideoAvailable: ((userId: string, available: boolean) => void) | null = null;
+let _localVideoView: android.view.ViewGroup | null = null;
+let _callbacksRegistered: boolean = false;
+let _exitPending: boolean = false;
+let _exitTimer: number | null = null;
 
-// ========== 渲染视图管理 ==========
-
-let _localVideoView: any | null = null;
-
-function triggerStatus(status: number): void {
+function triggerStatus(status: CallStatus): void {
 	_currentStatus = status;
-	const cb = _onStatusChange;
-	if (cb != null) cb(status as CallStatus);
+	const callback = _onStatusChange;
+	if (callback == null) return;
+	try {
+		callback(status);
+	} catch (_e) {
+		console.error("TRTC: onStatusChange 回调执行失败");
+	}
 }
 
 function triggerError(code: number, msg: string): void {
-	const cb = _onError;
-	if (cb != null) cb(code, msg);
+	const callback = _onError;
+	if (callback == null) return;
+	try {
+		callback(code, msg);
+	} catch (_e) {
+		console.error("TRTC: onError 回调执行失败");
+	}
+}
+
+function clearExitTimer(): void {
+	const timer = _exitTimer;
+	if (timer != null) {
+		clearTimeout(timer);
+		_exitTimer = null;
+	}
+}
+
+function clearUserCallbacks(): void {
+	_onStatusChange = null;
+	_onError = null;
+	_onRemoteUserEnter = null;
+	_onRemoteUserLeave = null;
+	_onUserVideoAvailable = null;
 }
 
 // ========== Android 辅助函数 ==========
@@ -67,207 +103,283 @@ function triggerError(code: number, msg: string): void {
 function initContext(): Context | null {
 	const context = UTSAndroid.getAppContext();
 	if (context == null) return null;
-	return context as Context;
+	return context;
+}
+
+const _onTrtcActivityResume: () => void = function (): void {
+	if (_exitPending || _currentStatus != CALL_STATUS_CONNECTED) return;
+	const view = _localVideoView;
+	if (view != null && view.isAttachedToWindow()) {
+		rebindLocalVideoImpl();
+	}
+};
+
+const _onTrtcActivityDestroy: () => void = function (): void {
+	const view = _localVideoView;
+	if (view == null) return;
+	const activity = UTSAndroid.getUniActivity();
+	if (activity != null && view.context == activity) {
+		// 只释放页面容器引用，不停止跨页面通话中的本地采集。
+		_localVideoView = null;
+		TRTCBridge.removeLocalViewFromParent();
+	}
+};
+
+function registerActivityLifecycle(): void {
+	UTSAndroid.onAppActivityResume(_onTrtcActivityResume);
+	UTSAndroid.onAppActivityDestroy(_onTrtcActivityDestroy);
+}
+
+function unregisterActivityLifecycle(): void {
+	UTSAndroid.offAppActivityResume(_onTrtcActivityResume);
+	UTSAndroid.offAppActivityDestroy(_onTrtcActivityDestroy);
 }
 
 function ensureBridgeInit(): boolean {
-	if (TRTCBridge.isCloudReady()) return true;
-	const context = initContext();
-	if (context == null) return false;
-	TRTCBridge.init(context);
-	const ready = TRTCBridge.isCloudReady();
-	if (ready && !_callbacksRegistered) {
-		_callbacksRegistered = true;
-		registerNativeCallbacks();
+	if (!TRTCBridge.isCloudReady()) {
+		const context = initContext();
+		if (context == null) return false;
+		TRTCBridge.init(context);
 	}
-	return ready;
+	if (!TRTCBridge.isCloudReady()) return false;
+	if (!_callbacksRegistered) {
+		registerNativeCallbacks();
+		registerActivityLifecycle();
+		_callbacksRegistered = true;
+	}
+	return true;
 }
 
 function registerNativeCallbacks(): void {
 	TRTCBridge.setOnRemoteUserEnter(function (userId: string): void {
-		console.log("TRTC SDK 回调: onRemoteUserEnterRoom, userId=" + userId);
-		const cb = _onRemoteUserEnter;
-		if (cb != null) cb(userId);
-	});
-	TRTCBridge.setOnRemoteUserLeave(function (userId: string): void {
-		console.log("TRTC SDK 回调: onRemoteUserLeaveRoom, userId=" + userId);
-		const cb = _onRemoteUserLeave;
-		if (cb != null) cb(userId);
-	});
-	TRTCBridge.setOnEnterRoom(function (result: Long): void {
-		console.log("TRTC SDK 回调: onEnterRoom, result=" + result);
-		if (result > 0) {
-			triggerStatus(2);
-		} else {
-			triggerError(-1, "进入房间失败, result=" + result);
-			triggerStatus(3);
+		const callback = _onRemoteUserEnter;
+		if (callback == null) return;
+		try {
+			callback(userId);
+		} catch (_e) {
+			console.error("TRTC: onRemoteUserEnter 回调执行失败");
 		}
 	});
-	TRTCBridge.setOnExitRoom(function (reason: Int): void {
-		console.log("TRTC SDK 回调: onExitRoom, reason=" + reason);
-		triggerStatus(3);
+	TRTCBridge.setOnRemoteUserLeave(function (userId: string): void {
+		const callback = _onRemoteUserLeave;
+		if (callback == null) return;
+		try {
+			callback(userId);
+		} catch (_e) {
+			console.error("TRTC: onRemoteUserLeave 回调执行失败");
+		}
+	});
+	TRTCBridge.setOnEnterRoom(function (result: Long): void {
+		if (result >= 0) {
+			triggerStatus(CALL_STATUS_CONNECTED);
+			TRTCBridge.setLocalAudioMuted(!_localMicOn);
+			TRTCBridge.setLocalVideoEnabled(_localCameraOn);
+			rebindLocalVideoImpl();
+		} else {
+			triggerError(result.toDouble(), "进入房间失败, result=" + result);
+			triggerStatus(CALL_STATUS_DISCONNECTED);
+		}
+	});
+	TRTCBridge.setOnExitRoom(function (_reason: Int): void {
+		if (!_exitPending) {
+			triggerStatus(CALL_STATUS_DISCONNECTED);
+		}
+		finishLeaveRoom();
 	});
 	TRTCBridge.setOnUserVideoAvailable(function (userId: string, available: boolean): void {
-		console.log("TRTC SDK 回调: onUserVideoAvailable, userId=" + userId + ", available=" + available);
-		const cb = _onUserVideoAvailable;
-		if (cb != null) cb(userId, available);
+		const callback = _onUserVideoAvailable;
+		if (callback == null) return;
+		try {
+			callback(userId, available);
+		} catch (_e) {
+			console.error("TRTC: onUserVideoAvailable 回调执行失败");
+		}
 	});
+	TRTCBridge.setOnError(function (code: Int, msg: string): void {
+		triggerError(code.toDouble(), msg);
+	});
+}
+
+function finishLeaveRoom(): void {
+	_exitPending = false;
+	clearExitTimer();
+	try {
+		TRTCBridge.destroy();
+	} catch (_e) {
+		console.error("TRTC: destroy 执行失败");
+	}
+	_callbacksRegistered = false;
+	try {
+		unregisterActivityLifecycle();
+	} catch (_e) {
+		console.error("TRTC: 解绑 Activity 监听失败");
+	}
+	_localVideoView = null;
+	_localCameraOn = true;
+	_localMicOn = true;
+	_currentStatus = CALL_STATUS_DISCONNECTED;
+	clearUserCallbacks();
 }
 
 // ========== 功能实现 ==========
 
 function enterRoomImpl(config: TrtcConfig): void {
 	if (config == null) return;
+	if (_exitPending) {
+		triggerError(-1, "正在离开房间，请稍后重试");
+		triggerStatus(CALL_STATUS_DISCONNECTED);
+		return;
+	}
+	_localCameraOn = true;
+	_localMicOn = true;
 	try {
-		if (!ensureBridgeInit()) return;
-		TRTCBridge.enterRoom(config.sdkAppId as Int, config.userId, config.userSig, config.roomId as Int);
-		console.log("TRTC: 进入房间 API 调用成功, roomId=" + config.roomId);
-	} catch (e: any) {
-		const errMsg = e != null ? e.toString() : "未知错误";
-		console.error("TRTC: 进入房间失败 - " + errMsg);
-		triggerError(-1, errMsg);
-		triggerStatus(3);
+		if (!ensureBridgeInit()) {
+			triggerError(-1, "TRTC SDK 初始化失败");
+			triggerStatus(CALL_STATUS_DISCONNECTED);
+			return;
+		}
+		TRTCBridge.enterRoom(config.sdkAppId.toInt(), config.userId, config.userSig, config.roomId.toInt());
+	} catch (_e) {
+		console.error("TRTC: 进入房间失败");
+		triggerError(-1, "进入房间失败");
+		triggerStatus(CALL_STATUS_DISCONNECTED);
 	}
 }
 
 function leaveRoomImpl(): void {
+	if (_exitPending) return;
+	if (!TRTCBridge.isCloudReady()) {
+		triggerStatus(CALL_STATUS_DISCONNECTED);
+		finishLeaveRoom();
+		return;
+	}
+	if (!ensureBridgeInit()) {
+		triggerStatus(CALL_STATUS_DISCONNECTED);
+		finishLeaveRoom();
+		return;
+	}
+	_exitPending = true;
+	triggerStatus(CALL_STATUS_DISCONNECTED);
 	try {
-		if (!ensureBridgeInit()) return;
 		TRTCBridge.exitRoom();
-		TRTCBridge.destroy();
-		_callbacksRegistered = false;
-		console.log("TRTC: 已离开房间，资源已释放");
-	} catch (e: any) {
-		console.error("TRTC: 离开房间失败 - " + (e != null ? e.toString() : ""));
+	} catch (_e) {
+		console.error("TRTC: 离开房间失败");
+		triggerError(-1, "离开房间失败");
+		finishLeaveRoom();
+		return;
+	}
+	if (_exitPending) {
+		_exitTimer = setTimeout(function (): void {
+			if (_exitPending) {
+				console.error("TRTC: 等待 onExitRoom 超时，强制释放资源");
+				finishLeaveRoom();
+			}
+		}, 3000) as number;
 	}
 }
 
 function switchCameraImpl(enable: boolean): void {
-	try {
-		if (!ensureBridgeInit()) return;
-		if (enable) {
-			const v = _localVideoView as any;
-			if (v != null) {
-				TRTCBridge.startLocalPreviewInContainer(true, v);
-			}
-		} else {
-			TRTCBridge.stopLocalPreview();
-		}
-	} catch (e: any) {
-		console.error("TRTC: 切换摄像头失败 - " + (e != null ? e.toString() : ""));
+	if (!ensureBridgeInit()) return;
+	if (_currentStatus != CALL_STATUS_CONNECTED) return;
+	TRTCBridge.setLocalVideoEnabled(enable);
+	if (enable) {
+		rebindLocalVideoImpl();
 	}
+}
+
+function toggleCameraImpl(): void {
+	if (!ensureBridgeInit()) return;
+	if (_currentStatus != CALL_STATUS_CONNECTED) return;
+	TRTCBridge.toggleCamera();
 }
 
 function rebindLocalVideoImpl(): void {
-	try {
-		if (!ensureBridgeInit()) return;
-		TRTCBridge.stopLocalPreview();
-
-		if (_localVideoView != null && _localCameraOn) {
-			const v = _localVideoView as any;
-			TRTCBridge.startLocalPreviewInContainer(true, v);
-		}
-	} catch (e: any) {
-		console.error("TRTC: 绑定本地视频视图失败 - " + (e != null ? e.toString() : ""));
-	}
-}
-
-function bindRemoteVideoViewImpl(userId: string, container: any | null): void {
-	if (container == null || userId.length == 0) {
-		if (userId.length > 0) {
-			try {
-				if (!ensureBridgeInit()) return;
-				TRTCBridge.stopRemoteView(userId);
-			} catch (e: any) {
-				console.error("TRTC: 停止远端视频失败 - " + (e != null ? e.toString() : ""));
-			}
+	const view = _localVideoView;
+	if (view == null) {
+		if (TRTCBridge.isCloudReady()) {
+			// 解绑渲染容器不等于关闭摄像头；采集由 switchCamera/leaveRoom/destroy 控制。
+			TRTCBridge.removeLocalViewFromParent();
 		}
 		return;
 	}
-	try {
-		if (!ensureBridgeInit()) return;
-		TRTCBridge.startRemoteView(userId, container);
-	} catch (e: any) {
-		console.error("TRTC: 绑定远端视频视图失败 - " + (e != null ? e.toString() : ""));
+	if (!ensureBridgeInit()) return;
+	if (!_localCameraOn || _currentStatus != CALL_STATUS_CONNECTED) return;
+	TRTCBridge.startLocalPreviewInContainer(view);
+}
+
+function bindRemoteVideoViewImpl(userId: string, container: android.view.ViewGroup | null): void {
+	if (container == null || userId.length == 0) {
+		if (userId.length > 0) {
+			TRTCBridge.stopRemoteView(userId);
+		}
+		return;
 	}
+	if (!ensureBridgeInit()) return;
+	TRTCBridge.startRemoteView(userId, container);
 }
 
 function switchMicrophoneImpl(enable: boolean): void {
-	try {
-		if (!ensureBridgeInit()) return;
-		if (enable) {
-			TRTCBridge.startLocalAudio();
-		} else {
-			TRTCBridge.stopLocalAudio();
-		}
-	} catch (e: any) {
-		console.error("TRTC: 切换麦克风失败 - " + (e != null ? e.toString() : ""));
-	}
+	if (!ensureBridgeInit()) return;
+	if (_currentStatus != CALL_STATUS_CONNECTED) return;
+	TRTCBridge.setLocalAudioMuted(!enable);
 }
 
 // ========== 对外服务 ==========
 
 export class TrtcService {
+	@UTSJS.keepAlive
 	static onStatusChange(callback: (status: CallStatus) => void): void {
 		_onStatusChange = callback;
 	}
 
+	@UTSJS.keepAlive
 	static onRemoteUserEnter(callback: (userId: string) => void): void {
 		_onRemoteUserEnter = callback;
-		if (_callbacksRegistered) {
-			TRTCBridge.setOnRemoteUserEnter(function (uid: string): void {
-				const cb = _onRemoteUserEnter;
-				if (cb != null) cb(uid);
-			});
-		}
 	}
 
+	@UTSJS.keepAlive
 	static onRemoteUserLeave(callback: (userId: string) => void): void {
 		_onRemoteUserLeave = callback;
-		if (_callbacksRegistered) {
-			TRTCBridge.setOnRemoteUserLeave(function (uid: string): void {
-				const cb = _onRemoteUserLeave;
-				if (cb != null) cb(uid);
-			});
-		}
 	}
 
+	@UTSJS.keepAlive
 	static onUserVideoAvailable(callback: (userId: string, available: boolean) => void): void {
 		_onUserVideoAvailable = callback;
-		if (_callbacksRegistered) {
-			TRTCBridge.setOnUserVideoAvailable(function (uid: string, available: boolean): void {
-				const cb = _onUserVideoAvailable;
-				if (cb != null) cb(uid, available);
-			});
-		}
 	}
 
+	@UTSJS.keepAlive
 	static onError(callback: (code: number, msg: string) => void): void {
 		_onError = callback;
 	}
 
 	static enterRoom(config: TrtcConfig): void {
-		triggerStatus(1);
+		triggerStatus(CALL_STATUS_CONNECTING);
 		enterRoomImpl(config);
 	}
 
 	static leaveRoom(): void {
 		leaveRoomImpl();
-		triggerStatus(3);
 	}
 
+	/** 开启或关闭本地视频；不会切换前后摄像头。 */
 	static switchCamera(enable: boolean): void {
 		_localCameraOn = enable;
 		switchCameraImpl(enable);
 	}
 
+	/** 切换前后摄像头。 */
+	static toggleCamera(): void {
+		toggleCameraImpl();
+	}
+
+	/** 开启或取消麦克风静音；静音不停止采集。 */
 	static switchMicrophone(enable: boolean): void {
 		_localMicOn = enable;
 		switchMicrophoneImpl(enable);
 	}
 
 	static getCurrentStatus(): CallStatus {
-		return _currentStatus as CallStatus;
+		return _currentStatus;
 	}
 
 	static isLocalCameraOn(): boolean {
@@ -278,40 +390,40 @@ export class TrtcService {
 		return _localMicOn;
 	}
 
-	static setLocalVideoView(tv: any | null): void {
+	static setLocalVideoView(tv: android.view.ViewGroup | null): void {
 		_localVideoView = tv;
 		rebindLocalVideoImpl();
 	}
 
-	static setRemoteVideoView(userId: string, tv: any | null): void {
+	static setRemoteVideoView(userId: string, tv: android.view.ViewGroup | null): void {
 		bindRemoteVideoViewImpl(userId, tv);
 	}
 
-	/** 从 UniElement 提取原生 ViewGroup 并设置为本地视频渲染容器（供 uvue 页面调用） */
+	/** 从 UniElement 提取原生 ViewGroup 并设置为本地视频渲染容器。 */
 	static setLocalVideoElement(el: UniElement | null): void {
 		if (el == null) {
 			TrtcService.setLocalVideoView(null);
 			return;
 		}
 		try {
-			const vg = el.getAndroidView<android.view.ViewGroup>();
-			TrtcService.setLocalVideoView(vg);
-		} catch (e: any) {
-			console.error("TRTC: setLocalVideoElement 提取原生视图失败 - " + (e != null ? e.toString() : ""));
+			const view = el.getAndroidView<android.view.ViewGroup>();
+			TrtcService.setLocalVideoView(view);
+		} catch (_e) {
+			console.error("TRTC: setLocalVideoElement 提取原生视图失败");
 		}
 	}
 
-	/** 从 UniElement 提取原生 ViewGroup 并设置为远端视频渲染容器（供 uvue 页面调用） */
+	/** 从 UniElement 提取原生 ViewGroup 并设置为远端视频渲染容器。 */
 	static setRemoteVideoElement(userId: string, el: UniElement | null): void {
 		if (el == null) {
 			TrtcService.setRemoteVideoView(userId, null);
 			return;
 		}
 		try {
-			const vg = el.getAndroidView<android.view.ViewGroup>();
-			TrtcService.setRemoteVideoView(userId, vg);
-		} catch (e: any) {
-			console.error("TRTC: setRemoteVideoElement 提取原生视图失败 - " + (e != null ? e.toString() : ""));
+			const view = el.getAndroidView<android.view.ViewGroup>();
+			TrtcService.setRemoteVideoView(userId, view);
+		} catch (_e) {
+			console.error("TRTC: setRemoteVideoElement 提取原生视图失败");
 		}
 	}
 }

@@ -18,25 +18,56 @@ export class MessageType {
 // ========== 类型定义 ==========
 
 export type IMLoginConfig = {
+	/** 腾讯云 IM 应用标识 */
 	sdkAppId: number;
+	/** 登录用户标识 */
 	userId: string;
+	/** 登录用户签名 */
 	userSig: string;
 };
 
 export type ChatMessage = {
+	/** 消息标识 */
 	msgId: string;
+	/** 发送者用户标识 */
 	sender: string;
+	/** 消息类型 */
 	type: number;
+	/** 文本内容或消息摘要 */
 	text: string;
+	/** 图片、语音、视频路径或自定义数据 */
 	extra: string;
+	/** 消息扩展数据 */
+	extension?: string;
+	/** 消息时间戳 */
 	timestamp: number;
+	/** 是否由当前用户发送 */
 	isSelf: boolean;
 };
 
 export type IMMessageListResult = {
+	/** 当前页消息列表 */
 	messages: ChatMessage[];
+	/** 消息总数或服务端返回的总量 */
 	total: number;
+	/** 错误信息，成功时为空字符串 */
 	error: string;
+};
+
+/** C2C 会话 */
+export type C2CConversation = {
+	/** 会话标识，C2C 场景为对方用户标识 */
+	conversationId: string;
+	/** 会话头像 */
+	avatar: string;
+	/** 会话昵称 */
+	nickname: string;
+	/** 最近一条消息 */
+	lastMessage: ChatMessage;
+	/** 最近消息时间戳 */
+	lastMessageTime: number;
+	/** 未读消息数 */
+	unreadCount: number;
 };
 
 export class IMStatusConst {
@@ -73,6 +104,10 @@ let _onLoginStatusChange: ((status: number) => void) | null = null;
 let _onMessageReceived: ((msg: ChatMessage) => void) | null = null;
 let _onMessageRevoked: ((msgId: string) => void) | null = null;
 let _onError: ((code: number, msg: string) => void) | null = null;
+let _onMessageSendSuccess: ((tempMsgId: string, realMsgId: string) => void) | null = null;
+let _onMessageSendFailed: ((tempMsgId: string, code: number, msg: string) => void) | null = null;
+let _onC2CConversationChanged: ((conversation: C2CConversation) => void) | null = null;
+let _onC2CConversationRemoved: ((conversationId: string) => void) | null = null;
 
 function triggerLoginStatus(status: number): void {
 	_loginStatus = status;
@@ -83,6 +118,46 @@ function triggerLoginStatus(status: number): void {
 function triggerError(code: number, msg: string): void {
 	const cb = _onError;
 	if (cb != null) cb(code, msg);
+}
+
+function triggerSendSuccess(tempMsgId: string, realMsgId: string): void {
+	const cb = _onMessageSendSuccess;
+	if (cb != null) cb(tempMsgId, realMsgId);
+}
+
+function triggerSendFailed(tempMsgId: string, code: number, msg: string): void {
+	const cb = _onMessageSendFailed;
+	if (cb != null) cb(tempMsgId, code, msg);
+}
+
+function triggerConversationChanged(conversation: C2CConversation): void {
+	const cb = _onC2CConversationChanged;
+	if (cb != null) cb(conversation);
+}
+
+function triggerConversationRemoved(conversationId: string): void {
+	const cb = _onC2CConversationRemoved;
+	if (cb != null) cb(conversationId);
+}
+
+// 统一发送调度：回填临时 ID → 真实 ID 的发送成功/失败回调
+function runSend(msg: any, label: string): void {
+	if (_tim == null) return;
+	const tempId = msg.ID != null ? msg.ID : "";
+	_tim
+		.sendMessage(msg)
+		.then(function (res: any): void {
+			console.log("IM Web: " + label + "消息发送成功");
+			const realId = res != null && res.data != null && res.data.message != null && res.data.message.ID != null ? res.data.message.ID : tempId;
+			_messageCache.set(realId, msg);
+			triggerSendSuccess(tempId, realId);
+		})
+		.catch(function (err: any): void {
+			console.error("IM Web: " + label + "消息发送失败 - " + (err != null ? err.toString() : ""));
+			const code = err != null && err.code != null ? err.code : -1;
+			const em = err != null && err.message != null ? err.message : "发送失败";
+			triggerSendFailed(tempId, code, em);
+		});
 }
 
 // ========== TIM SDK 辅助函数 ==========
@@ -167,6 +242,47 @@ function registerTIMEvents(): void {
 		console.error("IM Web: ERROR code=" + code + ", msg=" + msg);
 		triggerError(code, msg);
 	});
+
+	// 会话列表变化（新消息、未读数、最后一条消息等都会触发）
+	_tim.on(TIM.EVENT.CONVERSATION_LIST_UPDATED, function (event: any): void {
+		const list = event.data != null ? event.data : [];
+		list.forEach(function (conv: any): void {
+			const c2c = convertTIMConversation(conv);
+			if (c2c != null) triggerConversationChanged(c2c);
+		});
+	});
+}
+
+function convertTIMConversation(conv: any): C2CConversation | null {
+	if (conv == null) return null;
+	const cid = conv.conversationID != null ? conv.conversationID : "";
+	if (cid.indexOf(TIM_CONV_TYPE_C2C) != 0) return null;
+	const peerUserId = cid.substring(TIM_CONV_TYPE_C2C.length);
+	const profile = conv.userProfile != null ? conv.userProfile : {};
+	const avatar = profile.faceUrl != null ? profile.faceUrl : "";
+	const nickname = profile.nick != null ? profile.nick : "";
+	const unreadCount = conv.unreadCount != null ? conv.unreadCount : 0;
+	const rawLast = conv.lastMessage != null ? conv.lastMessage : null;
+	const lastConverted = convertTIMMessage(rawLast);
+	const empty: ChatMessage = {
+		msgId: "",
+		sender: "",
+		type: MessageType.Text,
+		text: "",
+		extra: "",
+		timestamp: 0,
+		isSelf: false
+	};
+	const lastMessage = lastConverted != null ? lastConverted : empty;
+	const lastMessageTime = rawLast != null && rawLast.time != null ? rawLast.time : 0;
+	return {
+		conversationId: peerUserId,
+		avatar: avatar,
+		nickname: nickname,
+		lastMessage: lastMessage,
+		lastMessageTime: lastMessageTime,
+		unreadCount: unreadCount
+	};
 }
 
 function convertTIMMessage(msg: any): ChatMessage | null {
@@ -255,6 +371,101 @@ export class IMService {
 		_onError = callback;
 	}
 
+	static onMessageSendSuccess(callback: (tempMsgId: string, realMsgId: string) => void): void {
+		_onMessageSendSuccess = callback;
+	}
+
+	static onMessageSendFailed(callback: (tempMsgId: string, code: number, msg: string) => void): void {
+		_onMessageSendFailed = callback;
+	}
+
+	static onC2CConversationChanged(callback: (conversation: C2CConversation) => void): void {
+		_onC2CConversationChanged = callback;
+	}
+
+	static onC2CConversationRemoved(callback: (conversationId: string) => void): void {
+		_onC2CConversationRemoved = callback;
+	}
+
+	static offLoginStatusChange(): void {
+		_onLoginStatusChange = null;
+	}
+
+	static offMessageReceived(): void {
+		_onMessageReceived = null;
+	}
+
+	static offMessageRevoked(): void {
+		_onMessageRevoked = null;
+	}
+
+	static offError(): void {
+		_onError = null;
+	}
+
+	static offMessageSendSuccess(): void {
+		_onMessageSendSuccess = null;
+	}
+
+	static offMessageSendFailed(): void {
+		_onMessageSendFailed = null;
+	}
+
+	static offC2CConversationChanged(): void {
+		_onC2CConversationChanged = null;
+	}
+
+	static offC2CConversationRemoved(): void {
+		_onC2CConversationRemoved = null;
+	}
+
+	static getC2CConversationList(callback: (conversations: Array<C2CConversation>, error: string) => void): void {
+		if (!_isLogined || _tim == null) {
+			callback([], "未登录");
+			return;
+		}
+		_tim
+			.getConversationList()
+			.then(function (res: any): void {
+				const list = res.data != null && res.data.conversationList != null ? res.data.conversationList : [];
+				const out: Array<C2CConversation> = [];
+				list.forEach(function (conv: any): void {
+					const c2c = convertTIMConversation(conv);
+					if (c2c != null) out.push(c2c);
+				});
+				callback(out, "");
+			})
+			.catch(function (err: any): void {
+				callback([], err != null ? err.toString() : "获取会话列表失败");
+			});
+	}
+
+	static deleteC2CConversation(conversationId: string): boolean {
+		if (!_isLogined || _tim == null || conversationId.length == 0) return false;
+		const conversationID = TIM_CONV_TYPE_C2C + conversationId;
+		_tim
+			.deleteConversation(conversationID)
+			.then(function (): void {
+				console.log("IM Web: 会话删除成功 conversationId=" + conversationId);
+				triggerConversationRemoved(conversationId);
+			})
+			.catch(function (err: any): void {
+				console.error("IM Web: 会话删除失败 - " + (err != null ? err.toString() : ""));
+			});
+		return true;
+	}
+
+	static updateC2CConversationProfile(conversationId: string, avatar: string, nickname: string): boolean {
+		// Web 端 TIM SDK 不支持本地改写会话资料，此处作为空实现返回成功，由上层列表刷新
+		if (conversationId.length == 0) return false;
+		return true;
+	}
+
+	static getLastVideoSnapshotPath(): string {
+		// Web 端视频封面由 TIM SDK 消息自带 URL 提供，无本地快照路径
+		return "";
+	}
+
 	static login(config: IMLoginConfig): void {
 		if (config == null) {
 			triggerError(-1, "配置为空");
@@ -303,14 +514,7 @@ export class IMService {
 		}
 
 		const msg = _tim.createTextMessage(createTextMsg(toUserId, TIM_CONV_TYPE_C2C, text));
-		_tim
-			.sendMessage(msg)
-			.then(function (res: any): void {
-				console.log("IM Web: 文本消息发送成功");
-			})
-			.catch(function (err: any): void {
-				console.error("IM Web: 文本消息发送失败 - " + (err != null ? err.toString() : ""));
-			});
+		runSend(msg, "文本");
 
 		_messageCache.set(msg.ID, msg);
 		return msg.ID;
@@ -323,14 +527,7 @@ export class IMService {
 		}
 		const msg = _tim.createImageMessage(createImageMsg(toUserId, TIM_CONV_TYPE_C2C, imageFile));
 		console.log("创建高级图片消息-msg=>>>", msg);
-		_tim
-			.sendMessage(msg)
-			.then(function (res: any): void {
-				console.log("IM Web: 图片消息发送成功");
-			})
-			.catch(function (err: any): void {
-				console.error("IM Web: 图片消息发送失败 - " + (err != null ? err.toString() : ""));
-			});
+		runSend(msg, "图片");
 
 		_messageCache.set(msg.ID, msg);
 		return msg.ID;
@@ -344,14 +541,7 @@ export class IMService {
 
 		const msg = _tim.createVideoMessage(createVideoMsg(toUserId, TIM_CONV_TYPE_C2C, videoFile, snapshotFile));
 
-		_tim
-			.sendMessage(msg)
-			.then(function (res: any): void {
-				console.log("IM Web: 视频消息发送成功");
-			})
-			.catch(function (err: any): void {
-				console.error("IM Web: 视频消息发送失败 - " + (err != null ? err.toString() : ""));
-			});
+		runSend(msg, "视频");
 
 		_messageCache.set(msg.ID, msg);
 		return msg.ID;
@@ -365,14 +555,7 @@ export class IMService {
 
 		const msg = _tim.createAudioMessage(createAudioMsg(toUserId, TIM_CONV_TYPE_C2C, voiceFile));
 
-		_tim
-			.sendMessage(msg)
-			.then(function (res: any): void {
-				console.log("IM Web: 语音消息发送成功");
-			})
-			.catch(function (err: any): void {
-				console.error("IM Web: 语音消息发送失败 - " + (err != null ? err.toString() : ""));
-			});
+		runSend(msg, "语音");
 
 		_messageCache.set(msg.ID, msg);
 		return msg.ID;
@@ -393,14 +576,7 @@ export class IMService {
 
 		const msg = _tim.createCustomMessage(createCustomMsg(toUserId, TIM_CONV_TYPE_C2C, JSON.stringify(payloadData), desc, extension));
 
-		_tim
-			.sendMessage(msg)
-			.then(function (res: any): void {
-				console.log("IM Web: 自定义消息发送成功");
-			})
-			.catch(function (err: any): void {
-				console.error("IM Web: 自定义消息发送失败 - " + (err != null ? err.toString() : ""));
-			});
+		runSend(msg, "自定义");
 
 		_messageCache.set(msg.ID, msg);
 		return msg.ID;
