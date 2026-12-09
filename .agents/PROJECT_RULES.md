@@ -4,15 +4,15 @@
 
 项目级规范位于仓库内 `.agents/skills/`；通用技能 `uniapp-x`、`uts-plugin` 已迁移至用户级全局 skill 目录（`~/.agents/skills/`，Windows 即 `C:\Users\Admin\.agents\skills\`），按 skill 名称调用即可。AI 在执行以下任务时，**必须**先读取相应的 skill 规范：
 
-| 任务类型             | Skill 文件                                | 触发条件                                                                    |
-| -------------------- | ----------------------------------------- | --------------------------------------------------------------------------- |
-| API 接口开发         | `api-design/SKILL.md`                     | 创建或修改接口路由、控制器                                                  |
-| 弹窗组件开发         | `popup-component/SKILL.md`                | 创建或修改弹窗组件                                                          |
-| Store 开发           | `store-data-decoupling/SKILL.md`          | 创建或修改 Pinia Store                                                      |
+| 任务类型             | Skill 文件                                                 | 触发条件                                                                    |
+| -------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| API 接口开发         | `api-design/SKILL.md`                                      | 创建或修改接口路由、控制器                                                  |
+| 弹窗组件开发         | `popup-component/SKILL.md`                                 | 创建或修改弹窗组件                                                          |
+| Store 开发           | `store-data-decoupling/SKILL.md`                           | 创建或修改 Pinia Store                                                      |
 | Store 开发（移动端） | `~/.agents/skills/uniapp-x/references/state-management.md` | 创建或修改 `packages/app/store/*.uts`（pinia setup store、状态命名 `info`） |
-| 表格页面开发         | `vxe-table-usage/SKILL.md`                | 创建或修改表格/列表页面                                                     |
-| UI 组件使用          | `hs-admin-ui/SKILL.md`                    | 使用 Element Plus、VXE-Table 组件                                           |
-| 移动端开发           | `~/.agents/skills/uniapp-x/SKILL.md`      | 开发 uni-app x 移动端应用                                                   |
+| 表格页面开发         | `vxe-table-usage/SKILL.md`                                 | 创建或修改表格/列表页面                                                     |
+| UI 组件使用          | `hs-admin-ui/SKILL.md`                                     | 使用 Element Plus、VXE-Table 组件                                           |
+| 移动端开发           | `~/.agents/skills/uniapp-x/SKILL.md`                       | 开发 uni-app x 移动端应用                                                   |
 
 ## 新增模块流程
 
