@@ -12,6 +12,21 @@ const routes: RouteRecordRaw[] = [
     meta: { title: "登录", requiresAuth: false }
   },
   {
+    // 移动端 3D 阅片页：由 App 的 web-view 承载，token 通过 URL fragment 注入，
+    // 因此不能套用后台登录守卫（否则 WebView 内无登录态会被弹回登录页）。
+    path: "/pacs-3d",
+    name: "pacs3d",
+    component: () => import("@/views/pacs/mobile3d/index.vue"),
+    meta: { title: "移动三维阅片", requiresAuth: false }
+  },
+  {
+    // 移动端三维模型页：加载后端预生成的 GLB，只需渲染与手势，算力与流量开销远低于体渲染。
+    path: "/pacs-3d/glb",
+    name: "pacs3dGlb",
+    component: () => import("@/views/pacs/mobile3d/glb.vue"),
+    meta: { title: "移动三维模型", requiresAuth: false }
+  },
+  {
     path: "/admin",
     name: "admin",
     component: () => import("@/views/layout/index.vue"),

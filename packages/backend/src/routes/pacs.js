@@ -1,6 +1,7 @@
 import Router from '@koa/router';
 import { echo, stow, qido, studyDetail, wado, seed } from '#controllers/pacsController';
 import { preview } from '../controllers/pacsController/preview.js';
+import { seriesSurface } from '../controllers/pacsController/surface.js';
 import {
   listWorklist,
   createWorklist,
@@ -49,6 +50,13 @@ router.get(
 // WADO-RS 调阅原始字节：逐切片审计噪声大，访问审计以 study.view 为粒度覆盖
 router.get('/studies/:studyUid/instances/:sopUid', authMiddleware, wrap(wado));
 router.get('/studies/:studyUid/instances/:sopUid/preview', authMiddleware, wrap(preview));
+// 三维表面重建（GLB）：重建耗时长且按序列缓存，访问审计以 study.view 同粒度记录
+router.get(
+  '/studies/:studyUid/series/:seriesUid/surface',
+  auditLog('surface.view', 'study', { idParam: 'studyUid' }),
+  authMiddleware,
+  wrap(seriesSurface)
+);
 router.get(
   '/studies/:studyUid/workflow',
   authMiddleware,

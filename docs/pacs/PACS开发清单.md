@@ -187,6 +187,7 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 - [x] 3D 立体视角与画布分辨率修正：进入 3D 由正对轴位改为斜向立体视角（「重置」同步），补 `ResizeObserver` 驱动 `renderingEngine.resize`，修复折叠面板/缩放窗口后画布分辨率不跟随造成的拉伸
 - [x] 体积像素流式加载修复：Cornerstone 5.19 的 `setVolumes` 不再自动触发 `volume.load()`（仅预取首/中/末 3 帧），大序列（如 226 层真实胸部 CT）会长期停留在空白体积，表现为 MPR 均匀灰、3D 黑屏；改为建卷后显式 `load()` 拉全量、`rAF` 节流增量渲染并在 `modeNotice` 展示加载百分比
 - [x] 3D 取景与换角度：初始斜视按体积包围球重算 `parallelScale` 避免长轴裁切；「旋转」按钮在 3D 下按罗德里格公式绕 `viewUp` 步进旋转相机（原先 3D 下直接 return）
+- [x] 3D 自由轨道旋转与拖拽性能：内置 `VolumeRotateTool` 只读 `deltaPoints.canvas[0]`，垂直拖动完全无效（只能左右环绕）；改用自写 `VolumeOrbitTool`（方位角 + 俯仰角球面轨道，俯仰钳制 ±85°，`rAF` 合并 pointermove 避免同帧重复重采样）；拖拽期间 mapper 采样间距 ×2、松手恢复，静止画面回到默认采样精度（消除 `Low Fidelity` 标记，见 `pacsVolumeOrbitTool.ts`）
 - [x] 真实胸部 CT 联调数据：从 `orthanc.uclouvain.be/demo` 按 `BodyPartExamined=CHEST` 拉取 226 层 CT（Thorax^1WB_PETCT），经 REST `POST /instances` 导入本地 Orthanc，验证 STACK/MPR/3D 三模式
 - [x] 全窗口诊断工作区重构：检查/序列浏览、双/四视口 MPR、活动视口读数、分组工具、报告抽屉与状态栏
 - [x] Cornerstone 多模式生命周期加固：工具绑定清理、请求代次保护、批注脏状态确认、布局回滚与体积安全释放
@@ -194,6 +195,8 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 - [x] GSPS / SR 标准批注交换（Length/Angle/ROI/Arrow/Bidirectional；导出、UI 导入、幂等与复现验证）
 - [x] 运维基线：`/healthz`、`/readyz`、优雅关闭、备份/恢复工具、Docker/Compose 模板
 - [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc/mini-PACS PNG 预览、失败重试
+- [x] 移动端 3D 阅片（H5 验证）：Web 移动精简页 `/pacs-3d` 复用 Cornerstone 体渲染 + 触摸轨道旋转，浏览器实测 226 层 CT 通过；App web-view 接入待确认（详见 [`mobile3d-plan.md`](./mobile3d-plan.md)）
+- [x] 后端 GLB 表面重建服务：`GET /pacs/studies/:studyUid/series/:seriesUid/surface` 返回 glTF 2.0 二进制（`skin`/`bone` × `normal`/`high`），`worker_threads` 网格化 + 磁盘缓存 + 并发去重；层距取相邻层 IPP 距离、LPS→RAS 坐标转换、扫描床/异物连通域剔除；真实 226 层 CT 实测 skin/normal 17.2 万三角 / 4.12MB / 2.5s，二次请求 21ms 命中缓存；定向单测 17 例全绿（`__tests__/pacsSurface.test.js`）
 - [ ] 生产 · 真实负载均衡、MySQL 复制、共享存储与容器部署验收
 - [ ] 生产 · Android/iOS 真机与原生诊断级 DICOM 阅片（本期明确不做原生解码）
 

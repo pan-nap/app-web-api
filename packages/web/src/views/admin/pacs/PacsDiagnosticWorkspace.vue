@@ -64,6 +64,7 @@
           <span>{{ modeNotice }}</span>
         </div>
 
+        <!-- 图像展示区域 -->
         <div v-if="imageIds.length" class="viewport-grid" :style="{ '--columns': effectiveColumns, '--rows': effectiveRows }">
           <div
             v-for="slot in viewportSlots"
@@ -202,6 +203,7 @@ import { usePacsStore, buildImageId, type DicomAnnotationFormat, type DicomAnnot
 import PacsReportPanel from "./components/PacsReportPanel.vue";
 import PacsStudyBrowser from "./components/PacsStudyBrowser.vue";
 import PacsToolPanel from "./components/PacsToolPanel.vue";
+import VolumeOrbitTool from "./pacsVolumeOrbitTool";
 import {
   CT_WINDOW_PRESETS,
   MPR_ORIENTATION_LABELS,
@@ -258,6 +260,7 @@ const ALL_TOOLS = [
   PanTool,
   ZoomTool,
   StackScrollTool,
+  VolumeOrbitTool,
   VolumeRotateTool,
   LengthTool,
   AngleTool,
@@ -346,7 +349,9 @@ const canWrite = computed(() => ["admin", "radiologist", "technologist"].include
 const canIngest = computed(() => ["admin", "technologist"].includes(userRole.value));
 const canManageReport = computed(() => ["admin", "radiologist"].includes(userRole.value));
 const availableTools = computed(() =>
-  canWrite.value ? ALL_TOOLS : [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, VolumeRotateTool, CrosshairsTool, ScaleOverlayTool]
+  canWrite.value
+    ? ALL_TOOLS
+    : [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, VolumeOrbitTool, VolumeRotateTool, CrosshairsTool, ScaleOverlayTool]
 );
 const currentSeries = computed(() => seriesList.value.find((series) => series.seriesInstanceUid === currentSeriesUid.value));
 const volumeModesUnavailableReason = computed(() => {
@@ -390,6 +395,7 @@ const activeToolLabel = computed(() => {
     [CircleROITool.toolName]: "圆形 ROI",
     [CrosshairsTool.toolName]: "十字定位",
     [ProbeTool.toolName]: "CT 值",
+    [VolumeOrbitTool.toolName]: "3D 旋转",
     [VolumeRotateTool.toolName]: "3D 旋转",
     [ScaleOverlayTool.toolName]: "标尺"
   };
@@ -519,13 +525,17 @@ function configureToolGroup(mode: ViewerMode) {
   if (scaleVisible.value) group.setToolPassive(ScaleOverlayTool.toolName);
   else group.setToolDisabled(ScaleOverlayTool.toolName);
   if (mode === "3d") {
-    group.setToolActive(VolumeRotateTool.toolName, {
+    // 主键自由轨道旋转（上下左右均可），滚轮沿视线拉近/推远做缩放
+    group.setToolActive(VolumeOrbitTool.toolName, {
       bindings: [{ mouseButton: csToolsEnums.MouseBindings.Primary }, { mouseButton: csToolsEnums.MouseBindings.Wheel }]
     });
-    activeTool.value = VolumeRotateTool.toolName;
+    activeTool.value = VolumeOrbitTool.toolName;
     return;
   }
-  setActiveTool(activeTool.value === VolumeRotateTool.toolName ? WindowLevelTool.toolName : activeTool.value, mode);
+  setActiveTool(
+    activeTool.value === VolumeOrbitTool.toolName || activeTool.value === VolumeRotateTool.toolName ? WindowLevelTool.toolName : activeTool.value,
+    mode
+  );
 }
 function isActiveViewportEvent(event: Event) {
   return viewportElements.get(activeViewportId.value) === event.currentTarget;
@@ -786,7 +796,8 @@ async function activateViewport(mode: ViewerMode): Promise<boolean> {
         else {
           const modality = String(currentSeries.value?.modality || "").toUpperCase();
           const preset = modality === "CT" ? "CT-Bone" : modality === "MR" ? "MR-Default" : undefined;
-          volumeViewport.setProperties(preset ? { preset, sampleDistanceMultiplier: 2 } : { sampleDistanceMultiplier: 2 });
+          // 静止画面用默认采样精度保证清晰度，拖拽期间由 VolumeOrbitTool 临时降采样换流畅
+          if (preset) volumeViewport.setProperties({ preset });
         }
       })
     );

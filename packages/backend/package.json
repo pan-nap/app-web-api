@@ -33,6 +33,7 @@
     "#validators/*": "./src/validators/*.js"
   },
   "dependencies": {
+    "@gltf-transform/core": "^4.5.1",
     "@koa/bodyparser": "^6.1.0",
     "@koa/cors": "^5.0.0",
     "@koa/multer": "^4.0.0",
@@ -42,6 +43,7 @@
     "dcmjs-dimse": "^0.3.4",
     "dicom-parser": "^1.8.21",
     "dotenv": "^17.4.2",
+    "isosurface": "^1.0.0",
     "jsonwebtoken": "^9.0.3",
     "koa": "^3.2.1",
     "koa-mount": "^4.2.0",
