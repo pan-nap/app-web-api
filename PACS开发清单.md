@@ -1,7 +1,7 @@
 # PACS 系统开发清单与路线图
 
 > 全院级 PACS（医学影像）系统，基于现有 pnpm monorepo 开源二次开发。
-> 最近更新：2026-11-25 ｜ 当前阶段：**P3/P4 本地集成与回归验证完成，部署及真实设备联调待办**
+> 最近更新：2026-11-28 ｜ 当前阶段：**P3/P4 本地集成与回归验证完成，部署及真实设备联调待办**
 > 数据约束：样例/真实 CT 影像 **仅用于本地测试**。
 
 ## 路线总览
@@ -66,6 +66,8 @@ P1 迷你 PACS → P1.5 真实 CT 本地测试 → P2 Orthanc 生产内核 → *
 ## P4 · 高级功能 — 本地基线完成
 
 - [x] MPR / 3D 重建 / 电影回放（Web 浏览器实际切换、翻帧、播放、循环、暂停验证）
+- [x] 全窗口诊断工作区重构：检查/序列浏览、双/四视口 MPR、活动视口读数、分组工具、报告抽屉与状态栏
+- [x] Cornerstone 多模式生命周期加固：工具绑定清理、请求代次保护、批注脏状态确认、布局回滚与体积安全释放
 - [x] GSPS / SR 标准批注交换（Length/Angle/ROI/Arrow/Bidirectional；导出、UI 导入、幂等与复现验证）
 - [x] 运维基线：`/healthz`、`/readyz`、优雅关闭、备份/恢复工具、Docker/Compose 模板
 - [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc/mini-PACS PNG 预览、失败重试
@@ -107,6 +109,26 @@ P1 迷你 PACS → P1.5 真实 CT 本地测试 → P2 Orthanc 生产内核 → *
 - 精确清理了 1 条已确认的失败测试孤儿 MPPS 记录（SOP UID `1.2.826.0.1.3680043.10.999.54848900.1`），未广泛删除数据。
 - 只读完整性检查另发现 9 条 2026-11-24 历史 MPPS 记录指向已删除工作单（id 2–10，SOP UID 根 `1.2.826.0.1.3680043.10.999`）。其 `MP...ACC` 访问号、数字 UID、`IN PROGRESS` 状态及失败测试日志均指向历史集成测试残留；未纳入授权清理范围，保留待确认。
 - 结构性根因是 `pacs_mpps.worklist_id` 没有索引/外键，且 `deleteWorklist` 不检查关联 MPPS；`CREATE TABLE IF NOT EXISTS` 也不会 retrofit 现有库。最小修复应在事务内锁父工作单并拒绝删除关联记录，清理精确孤儿后再通过迁移增加 `ON DELETE RESTRICT` 外键，并补充删除保护测试。
+
+## 本地验证结果（2026-11-28）
+
+- `pnpm --filter hs-sf-web type-check`：通过。
+- `pnpm --filter hs-sf-web test:run`：10 个测试文件、64 项测试全部通过，含 PACS 视口配置 6 项。
+- `pnpm --filter hs-sf-backend test -- __tests__/pacs.test.js --runInBand`：定向 PACS 测试 23 项全部通过；连同 health/workflow/mpps/reports/dicomAnnotations/security 逐文件复跑，共 78 项通过、1 项按平台跳过；未运行会触碰共享影像库的全量后端套件。
+- `pnpm --filter hs-sf-web build`：类型检查与生产构建通过；仍仅有 Cornerstone codec 浏览器外部化、PACS chunk 体积和 `hs-admin-ui` CommonJS 既有告警。
+- 真实 Edge + WebGL 回归通过：默认冠状/轴位双视口、四视口、单视口矢状位、STACK 窗位/反色/镜像、Cine 播放/暂停、3D、报告抽屉、OT→CT 序列往返、活动视口 B。
+- 回归中未出现 JavaScript 未捕获异常。OT 样例的 PNG 缩略图仍由后端明确返回 415，前端按既有占位图降级；CT 原始影像、MPR、3D 与逐帧阅片不受影响。
+- 合成 CT 的冠状位/矢状位接近边缘状属于本地样例几何特征，已在本地灌入的 40 切片 CT 样例中验证；生产前仍需真实模态数据验收。
+
+### 最终风险回归
+
+- Cornerstone 批注事件改由全局 `eventTarget` 监听，并按渲染引擎、视口和引用影像隔离事件；加载、模式切换和保存期间的渲染事件不会误标未保存修改。
+- 用户批注计数和脏状态仅统计可持久化工具，MPR 自动生成的 `Crosshairs` 不再计入批注；真实 Length 绘制、未保存确认、删除事件复测通过。
+- 无序列检查会清理序列状态、影像映射、切片计数、批注状态和视口，画布数量归零；随后重新进入 CT 可正常恢复。
+- 连续执行 3 次 CT→退出诊断工作区→重新进入流程，未发现旧视口、旧批注、残留画布或异常播放状态。
+- Cine 启动与立即切换 MPR 的竞态复测通过；异步翻帧完成后会校验序列、视口和播放代次，不会重新开启播放或残留暂停状态。
+- 体积缓存增加阅片器实例与体积构建代次标识；过期构建只销毁自身产物，快速切换与退出重进不会复用或释放其他序列的体积。
+- 上述浏览器回归均未发现未捕获 JavaScript 异常；已知 OT 样例 PNG 预览返回 415 的降级路径保持不变。
 
 ## 剩余上线前工作
 
@@ -151,8 +173,10 @@ node test-runner.js __tests__/dicomAnnotations.test.js --runInBand --silent
 node test-runner.js __tests__/pacs.test.js --runInBand --silent
 node test-runner.js __tests__/security.test.js --runInBand --silent
 
-# packages/web：生产构建；全项目类型检查仍有既有错误
-pnpm build-only
+# packages/web：类型检查、测试与生产构建
+pnpm type-check
+pnpm test:run
+pnpm build
 
 # packages/app：Web 预览产物
 pnpm build:web

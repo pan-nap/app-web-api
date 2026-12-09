@@ -3,17 +3,34 @@ import { Utils } from 'hs-admin-ui'
 
 export interface PacsInstance {
   sopInstanceUid: string
-  instanceNumber: number
+  instanceNumber: number | string
+  sliceThickness?: number | string | null
+  pixelSpacing?: number[] | string | null
+  imagePositionPatient?: number[] | string | null
+}
+
+export interface PacsSeries {
+  seriesInstanceUid: string
+  modality?: string | null
+  seriesNumber?: number | string | null
+  numberOfInstances: number
+  sliceThickness?: number | string | null
+  instances: PacsInstance[]
 }
 
 export interface PacsStudy {
   studyInstanceUid: string
-  patientName?: string
-  patientId?: string
+  patientName?: string | null
+  patientId?: string | null
+  patientSex?: string | null
+  studyDate?: string | null
+  studyTime?: string | null
+  accessionNumber?: string | null
+  studyId?: string | null
   modalities?: string[]
   numberOfSeries?: number
   numberOfInstances?: number
-  series?: { seriesInstanceUid: string; instances: { sopInstanceUid: string }[] }[]
+  series?: PacsSeries[]
 }
 
 export interface AnnotationRecord {
@@ -142,6 +159,44 @@ export const usePacsStore = defineStore('pacs', () => {
     })
   }
 
+  const previewUrls = new Map<string, string>()
+  const previewRequests = new Map<string, Promise<string>>()
+  let previewGeneration = 0
+
+  const getInstancePreview = (studyUid: string, sopUid: string) => {
+    const key = `${studyUid}:${sopUid}`
+    const cached = previewUrls.get(key)
+    if (cached) return Promise.resolve(cached)
+    const pending = previewRequests.get(key)
+    if (pending) return pending
+    const generation = previewGeneration
+    const request = Utils.request<Blob, Blob>({
+      url: `/sf-web/pacs/studies/${encodeURIComponent(studyUid)}/instances/${encodeURIComponent(sopUid)}/preview`,
+      method: 'get',
+      responseType: 'blob',
+      timeout: 60_000,
+    }).then((blob) => {
+      if (generation !== previewGeneration) throw new Error('预览缓存已失效')
+      if (!(blob instanceof Blob) || blob.size === 0) {
+        throw new Error('预览接口未返回影像图像')
+      }
+      const url = URL.createObjectURL(blob)
+      previewUrls.set(key, url)
+      return url
+    }).finally(() => {
+      if (previewRequests.get(key) === request) previewRequests.delete(key)
+    })
+    previewRequests.set(key, request)
+    return request
+  }
+
+  const clearPreviewCache = () => {
+    previewGeneration++
+    previewRequests.clear()
+    previewUrls.forEach((url) => URL.revokeObjectURL(url))
+    previewUrls.clear()
+  }
+
   return {
     seedDemo,
     getStudies,
@@ -153,5 +208,7 @@ export const usePacsStore = defineStore('pacs', () => {
     getDicomAnnotationObjects,
     exportDicomAnnotations,
     importDicomAnnotations,
+    getInstancePreview,
+    clearPreviewCache,
   }
 })

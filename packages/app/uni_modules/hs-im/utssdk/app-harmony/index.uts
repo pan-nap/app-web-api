@@ -9,7 +9,7 @@
 // TODO: 方案二：等待官方 SDK
 // 关注 https://cloud.tencent.com/product/im 等待 HarmonyOS SDK 发布
 //
-// 集成文档：参考 .agents/skills/uts-plugin/references/platform-hybrid-harmony.md
+// 集成文档：参考 ~/.agents/skills/uts-plugin/references/platform-hybrid-harmony.md
 
 export const MessageType = {
 	Text: 0,
