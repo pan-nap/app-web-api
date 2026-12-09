@@ -1,0 +1,467 @@
+# PACS 开发清单（总纲 · 唯一事实源）
+
+> 全院级 PACS（医学影像）系统，基于现有 pnpm monorepo 开源二次开发。
+> 最近更新：2026-12-09（三份文档合并为单一总纲）｜ 当前阶段：**P3/P4 本地集成与回归验证完成，部署及真实设备联调待办**
+> 数据约束：样例/真实 CT 影像 **仅用于本地测试**。
+
+> **分工（单一事实源，不双写）**：本文 = PACS **唯一总纲**，包含范围 / 技术栈 / 路线里程碑 / 阶段交付物 / 条目级事实 / 当前进度 / 验证方式 / 决策 / 开放问题 / 附录。
+> 阶段实施方案（变更清单·Step·逐步验证）→ `p<阶段>-plan.md`（如 [`p5-plan.md`](./p5-plan.md)）；**所有 PACS 问题（BUG）与坑点（P-xx）** → [`.agents/skills/pitfalls/references/pacs.md`](../../.agents/skills/pitfalls/references/pacs.md)。
+> **生命周期**：全程总纲（①③④ 读）｜② 开发实践阶段回填 §5 条目状态、§6 当前进度。流程见 `.agents/skills/dev-lifecycle/SKILL.md`。
+
+---
+
+## 0. 文档导航与约定
+
+### 0.1 文档地图
+
+| 文档                                                                              | 定位                                                                                  | 权威性              |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- | ------------------- |
+| `docs/pacs/PACS开发清单.md`（本文件）                                             | **总纲**：范围 / 路线 / 里程碑 / 交付物 / 条目 / 进度 / 验证 / 决策 / 开放问题 / 附录 | **PACS 唯一事实源** |
+| [`p5-plan.md`](./p5-plan.md)                                                      | P5 生产化实施方案：变更清单、Step 顺序、逐步验证、风险                                | 阶段方案权威        |
+| [`pitfalls/references/pacs.md`](../../.agents/skills/pitfalls/references/pacs.md) | PACS 全部问题（BUG-001..）与坑点（P-xx）                                              | 问题 / 坑点权威     |
+| [`../文书.md`](../文书.md)                                                        | 医疗文书系统 `@cashier/emr` 的定位、结构、集成、数据模型                              | 文书参考            |
+| [`../../架构梳理.md`](../../架构梳理.md)                                          | 全仓库架构、分层规范、扩展点（含 §3.6 PACS 子系统）                                   | 架构参考            |
+| `packages/backend/scripts/pacsSchema.js`                                          | PACS 表结构与索引的单一数据源                                                         | 数据模型事实源      |
+| `packages/backend/src/routes/pacs.js`                                             | 全部 `/pacs/*` 端点、角色矩阵、审计动作                                               | 接口 / 安全事实源   |
+
+### 0.2 完成度状态图例
+
+按三级判定，避免把“代码存在 / 本地人工验证 / 生产验收”混为一谈：
+
+| 级别     | 标识       | 判定条件                                                  |
+| -------- | ---------- | --------------------------------------------------------- |
+| 代码完成 | `[x] 代码` | 实现已合并、可在代码中定位（文件:符号），但未做运行态验证 |
+| 本地验证 | `[x] 本地` | 本地环境运行/测试通过，有可复现命令或人工回归记录         |
+| 生产验收 | `[ ] 生产` | 真实设备/真实证书/目标环境完成验证并留痕，可复现          |
+
+> 未额外标注的 `[x]` 默认按“本地验证”理解；浏览器 “E2E” 实为**人工浏览器回归（非自动化）**。仅标注 `生产` 的条目才算通过上线门禁。
+
+### 0.3 编号与命名约定
+
+- **阶段前缀**：`P0`（平台基座，前置）/ `P1` / `P1.5` / `P2` / `P3` / `P4`；未来 `P5`（生产化）/ `P6`（合规与规模化）。
+- **类别后缀**（按需）：`SEC`（安全）/ `WF`（工作流）/ `RPT`（报告）/ `VIEW`（阅片）/ `OPS`（运维）/ `MOB`（移动端）。示例：`P3-SEC-01`。
+- **问题与坑点编号**：问题 `BUG-01..NN`（原 `TD-01..06` 已并入）；坑点 `P-<里程碑>-<NN>`。两者正文都只在 `pitfalls/references/pacs.md` 维护。
+- **证据锚点**：以「文件:符号（函数/类/常量）」为主、行号为辅，代码变动时优先保证符号可检索。
+
+### 0.4 目录结构与维护规则
+
+```
+docs/
+├── 文书.md                             医疗文书系统（@cashier/emr）
+└── pacs/
+    ├── PACS开发清单.md                 [本文件] 总纲：范围 / 路线 / 里程碑 / 交付物 / 条目 / 进度 / 验证 / 决策 / 开放问题 / 附录
+    └── p5-plan.md                      P5 实施方案：变更清单 / Step / 验证 / 风险 / 完成状态
+
+.agents/skills/pitfalls/references/
+├── pacs.md                             [问题/坑点本体] BUG 台账 + P-xx 坑点（PACS 全部问题）
+└── (emr.md …)                          其他子系统按需新建同构文件
+```
+
+1. **改代码即核验**：修改 `pacsSchema.js` / `routes/pacs.js` / PACS 服务或测试后，同步更新本文件 §5 条目状态与 §6 当前进度，并把新问题登记到 `pitfalls/references/pacs.md`。
+2. **证据失效即发现**：证据优先写「文件:符号」；行号失效视为常态，符号消失才需复核。
+3. **不双写**：总纲只留结论与条目事实；问题/坑点正文只在 `pitfalls/references/pacs.md`；阶段过程与 Step 偏差只在 `p<阶段>-plan.md`。
+4. **问题准入**：BUG 必须含「根因(文件:符号) + 验收方式」；坑点必须含「症状 + 根因 + 正确写法」，防止泛化为无限待办。
+5. **生成物只读**：`.qoder/repowiki` 为自动生成，不手改正文；事实更新在本文完成并回链。
+6. **阶段方案先行**：每个新阶段（P5、P6…）开工前先建 `p<阶段>-plan.md`（七段骨架：总览与约束 / 变更清单 / 实施顺序 / 验证方式 / 风险 / 已拒绝方案 / 完成状态）；Step 状态与偏差在该文件回填，**阶段级结论**才写本文件 §6。
+
+---
+
+## 1. 项目定位与范围
+
+全院级 PACS（医学影像）系统，基于现有 pnpm monorepo 开源二次开发，覆盖影像入库、检索、调阅、多视口诊断阅片、结构化报告、IHE/HL7 工作流与安全审计。
+
+- **数据约束**：样例/真实 CT 影像**仅用于本地测试**，Orthanc 本地为 loopback、未开认证，仅供联调。
+- **阶段编号**：从 P1 起；**P0 为已完成的平台基座**（pnpm monorepo + MySQL + JWT 鉴权 + 统一响应 `{code,data,msg}`），不单列开发阶段。
+- **本期做**：本地可运行的 Mini-PACS / Orthanc 双后端、阅片工作区、结构化报告、IHE/HL7 本地集成、安全审计、移动端基础预览。
+- **本期不做**（需单独立项）：
+  - Android/iOS 真机原生诊断级 DICOM 解码（当前仅 PNG 预览）。
+  - 多院区 / 负载均衡 / MySQL 复制 / 共享存储的生产部署验收。
+  - 数据去标识与合规审计包（P6）。
+
+## 2. 技术栈
+
+| 层         | 选型                                                                                            |
+| ---------- | ----------------------------------------------------------------------------------------------- |
+| 后端       | Koa 3（`hs-sf-backend`）五层结构 routes→controllers→services→models→validators                  |
+| 影像内核   | Orthanc（8012→8042 HTTP / C-STORE 4242，AET `HS_PACS`；`PACS_BACKEND` 可切换 `mini`/`orthanc`） |
+| 阅片前端   | Vue 3 + Cornerstone3D（`hs-sf-web`），MPR/3D/Cine、GSPS/SR                                      |
+| 报告编辑器 | `@cashier/emr`（Tiptap/ProseMirror 结构化文书）                                                 |
+| 数据库     | MySQL（元数据/批注/审计/报告/工作流）                                                           |
+| 移动端     | UniApp X（`packages/app`，PNG 逐帧预览）                                                        |
+| 存储       | 磁盘 `uploads/pacs`（影像字节）+ MySQL 索引                                                     |
+
+## 3. 路线图与里程碑
+
+### 3.1 路线图
+
+```
+P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
+   → P3 IHE/报告/安全 → P4 高级功能 → P5 生产化 → P6 合规与规模化
+```
+
+> **P0 · 平台基座（已完成，前置，未单列阶段）**：pnpm monorepo、MySQL、JWT 鉴权、统一响应 `{code,data,msg}` 等基座在 P1 之前已就绪，详见 `架构梳理.md`。本清单阶段编号从 P1 起。
+
+### 3.2 里程碑
+
+| 里程碑              | 判定标准                               | 状态         |
+| ------------------- | -------------------------------------- | ------------ |
+| M1 影像闭环         | P1 全部条目本地验证通过                | 达成         |
+| M2 内核切换         | Orthanc 与 mini 后端契约一致、可切换   | 达成         |
+| M3 工作流/报告/安全 | P3 定向测试 + 浏览器回归通过           | 达成（本地） |
+| M4 诊断工作区       | MPR/3D/Cine + GSPS/SR 回归通过         | 达成（本地） |
+| M5 生产就绪         | TLS/真实设备/容器/备份恢复演练全部验收 | 未达成       |
+
+## 4. 各阶段目标与交付物
+
+| 阶段             | 目标                       | 关键交付物                                                                            | 现状                                        |
+| ---------------- | -------------------------- | ------------------------------------------------------------------------------------- | ------------------------------------------- |
+| P0 平台基座      | monorepo + 鉴权 + 统一响应 | 五层框架、JWT、`{code,data,msg}`                                                      | 已完成（前置）                              |
+| P1 Mini-PACS     | 打通影像最小闭环           | DICOMweb 路由（C-ECHO/STOW/QIDO/WADO）、演示影像、批注 CRUD、表结构、磁盘存储、阅片页 | 已完成                                      |
+| P1.5 真实 CT     | 批量灌库与真实样本阅片     | 批量 STOW 脚本、DICOM 窗宽窗位、多切片阅片                                            | 已完成（合成 CT）                           |
+| P2 Orthanc 内核  | 生产级影像内核接入         | Orthanc 免安装部署、`OrthancClient`、双后端切换                                       | 已完成                                      |
+| P3 IHE/报告/安全 | 工作流 + 报告 + 安全地基   | RBAC、审计、报告状态机、MWL/MPPS/HL7、TLS/CA 模板                                     | 本地集成完成                                |
+| P4 高级功能      | 诊断工作区与标准交换       | 多视口/MPR/3D/Cine、GSPS/SR、运维基线、移动端预览                                     | 本地基线完成                                |
+| P5 生产化        | 上线验收                   | TLS/证书验收、真实设备联调、容器化、LB/复制/共享存储、监控告警                        | 部分待办（见 [`p5-plan.md`](./p5-plan.md)） |
+| P6 合规与规模化  | 合规与容量                 | 去标识/PHI、长稳、数据生命周期、等保/HIPAA 映射                                       | 规划                                        |
+
+> 逐条完成度与证据见 §6；条目级 `[x]` 事实见 §5。
+
+---
+
+## 5. 阶段条目（P1–P4 · 条目级事实）
+
+### P1 · Mini-PACS 基础 — 已完成
+
+- [x] dicom-parser 解析 + 最小 DICOM 样本验证
+- [x] DICOMweb 风格路由：C-ECHO / STOW-RS / QIDO-RS / WADO-RS
+- [x] 演示影像生成器 + seed 端点
+- [x] 批注 JSON 持久化 CRUD
+- [x] PACS 表结构（Study→Series→Instance）+ 非破坏迁移脚本
+- [x] 数据访问层 + 磁盘存储；Jest 测试跑通
+- [x] 前端 Cornerstone3D + Vue 阅片页 + 路由 + 浏览器 E2E
+
+### P1.5 · 真实 CT 本地测试 — 已完成
+
+- [x] 批量 STOW-RS 灌库脚本 + 灌入样例 CT（40 切片）
+- [x] 窗宽窗位改用 DICOM 元数据预设
+- [x] 多切片阅片验证（仅本地测试用）
+
+### P2 · Orthanc 生产内核 — 已完成
+
+- [x] Windows 原生 Orthanc 免安装部署（8042 HTTP / 4242 C-STORE，AET `HS_PACS`）
+- [x] `OrthancClient` 封装 + 配置（UID→内部 ID 映射、`/tags?simplify`、元数据纯文本等坑已解）
+- [x] `PacsService` 代理 Orthanc，**保持前端契约不变**，`mini`/`orthanc` 后端可切换
+- [x] 本地 · 灌入 CT + C-STORE + 阅片页 E2E（人工回归，非自动化）
+- [x] 启动脚本（`orthanc/start-orthanc.ps1` / `.sh`）+ gitignore（二进制/存储不入库）
+
+### P3 · IHE/HL7 + 报告 + 安全 — 本地集成完成
+
+#### 安全地基
+
+- [x] RBAC 角色授权 `requireRole`（`admin`/`technologist`/`radiologist`/`viewer`；角色以库为准、禁用账号拒绝、admin 超级放行）
+- [x] 审计日志 `pacs_audit_log` 表 + 审计中间件（登录/调阅/归档/批注写删，**含拒绝尝试**；审计失败不阻断主请求）
+- [x] 全部 `/pacs/*` 加认证；归档限 admin/technologist，批注写删限 admin/radiologist/technologist，读路由任意登录用户
+- [x] 登录响应返回 `role`；审计查询接口 `GET /audit`（仅 admin）
+- [x] 本地 · 前端 Cornerstone 影像 XHR 注入 JWT + 按角色禁用写操作按钮；admin/radiologist/viewer 浏览器回归通过（人工）
+- [x] 本地测试角色账号种子 `scripts/seedPacsUsers.js`（tech/radio/viewer，密码 123456）
+- [x] 隔离安全测试 `__tests__/security.test.js`（自建临时账号、定向清理，不触碰已灌影像）
+
+#### 报告与工作流
+
+- [x] EMR 结构化报告：复用 `@cashier/emr` + documents 模板，检查关联 + 草稿/审核/签发/重新打开状态流
+- [x] 作者与审核/签发人必须不同；仅记录中的审核人可签发；所有更新强制正数 `version` 乐观锁
+- [x] 报告 CRUD/状态接口、角色控制、审计；模板 API envelope 解包及 DocNode 恢复已验证
+- [x] IHE MWL/MPPS + HL7：Orthanc Worklists 插件、`.wl` 发布、ORM/ORU、MLLP ACK/control_id 幂等、MPPS N-CREATE/N-SET
+- [x] HL7/MPPS 定向集成测试通过；真实模态设备查询与联调尚未执行
+- MPPS 当前使用 `dcmjs-dimse@0.3.4` 做本地集成，该依赖不按临床生产库推荐；上线前需完成真实设备兼容性与长期稳定性评估
+
+#### 生产加固基线
+
+- [x] 代码 · Orthanc 认证/TLS 配置模板 + Node 可选 HTTPS + 自定义 CA 支持（仅模板，靠 .env 注入）
+- [x] `.env` 已停止跟踪并轮换本地 JWT/Orthanc 凭据；未重写 Git 历史
+- [ ] 生产 · 部署环境启用认证/TLS 并完成真实证书、网络与密钥验收；本地 Orthanc 仍为 loopback、无认证，仅用于联调
+
+### P4 · 高级功能 — 本地基线完成
+
+- [x] MPR / 3D 重建 / 电影回放（Web 浏览器实际切换、翻帧、播放、循环、暂停验证）
+- [x] 全窗口诊断工作区重构：检查/序列浏览、双/四视口 MPR、活动视口读数、分组工具、报告抽屉与状态栏
+- [x] Cornerstone 多模式生命周期加固：工具绑定清理、请求代次保护、批注脏状态确认、布局回滚与体积安全释放
+- [x] GSPS / SR 标准批注交换（Length/Angle/ROI/Arrow/Bidirectional；导出、UI 导入、幂等与复现验证）
+- [x] 运维基线：`/healthz`、`/readyz`、优雅关闭、备份/恢复工具、Docker/Compose 模板
+- [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc/mini-PACS PNG 预览、失败重试
+- [ ] 生产 · 真实负载均衡、MySQL 复制、共享存储与容器部署验收
+- [ ] 生产 · Android/iOS 真机与原生诊断级 DICOM 阅片（本期明确不做原生解码）
+
+---
+
+## 6. 当前进度
+
+> **不双写**：P5 开工后，Step 级进度与偏差只在 [`p5-plan.md`](./p5-plan.md) §7 回填；本节只留**阶段级结论**（概览、完成度总表、验证摘要、下一步）。
+
+### 6.1 阶段概览
+
+- 已完成并本地验证：P1（Mini-PACS）、P1.5（真实/合成 CT 灌库）、P2（Orthanc 内核）、P3（安全/报告/工作流本地集成）、P4（诊断工作区与标准交换、运维基线、移动端预览）。
+- 未完成（生产验收级）：部署环境 TLS/证书验收、真实模态设备联调、容器实跑、LB/MySQL 复制/共享存储、监控告警、MPPS 引用完整性修复。
+
+### 6.2 各阶段完成度总表
+
+| 阶段            | 声明         | 核实结论                                                        | 关键证据 / 偏差                                 |
+| --------------- | ------------ | --------------------------------------------------------------- | ----------------------------------------------- |
+| P0 平台基座     | 无章节       | 事实已完成、已补登记                                            | `架构梳理.md`                                   |
+| P1 Mini-PACS    | 已完成       | 已完成（E2E 为人工回归）                                        | `routes/pacs.js`；`pacs.test.js` 23 项          |
+| P1.5 真实 CT    | 已完成       | 已完成（合成 CT，非临床）                                       | `scripts/ingestDicom.js`                        |
+| P2 Orthanc 内核 | 已完成       | 已完成，资产多于清单                                            | 另有 `orthancPacs.test.js` 4 项未登记           |
+| P3 安全         | 本地集成完成 | 已完成（另有未登记资产）                                        | `security.test.js` 9 + `pacsSecurity.test.js` 4 |
+| P3 报告         | 本地集成完成 | 已完成                                                          | `PacsReportService` + `pacsReports.test.js` 14  |
+| P3 工作流       | 本地集成完成 | **部分**：默认关闭、Web 无工作单 UI、AET 不一致、真实设备未联调 | `config/workflow.js` 默认 false                 |
+| P3 生产加固     | 模板完成     | 部分：TLS/CA 仅模板                                             | `orthanc.production.json`                       |
+| P4 高级功能     | 本地基线完成 | 基本完成，有未登记缺口                                          | 缺 `/metrics`；GSPS 静默跳过部分工具；预览 415  |
+
+### 6.3 当前阶段（P3/P4）明细
+
+#### 已完成（本地验证）
+
+- 安全：RBAC `requireRole`（角色以库为准、禁用拒绝、admin 放行）、审计中间件（含拒绝尝试）、`/pacs/*` 全量认证、登录返回 role、`GET /audit`（仅 admin）、JWT 注入 Cornerstone XHR、按角色禁用写按钮、`seedPacsUsers` 种子账号。
+- 报告：复用 `@cashier/emr` 结构化报告，草稿/审核/签发/重开状态流，作者≠审核/签发人、仅审核人可签发、正数 `version` 乐观锁（冲突 409）。
+- 工作流：MWL/MPPS + HL7（Worklists 插件、`.wl` 发布、ORM/ORU、MLLP ACK/control_id 幂等、MPPS N-CREATE/N-SET），定向测试通过。
+- 高级：MPR/3D/Cine、全窗口诊断工作区、Cornerstone 生命周期加固、GSPS/SR（Length/Angle/ROI/Arrow/Bidirectional）、运维基线（`/healthz`、`/readyz`、优雅关闭、备份/恢复 CLI、Docker/Compose 模板）、移动端 PNG 预览。
+
+#### 部分完成 / 待办（生产级）
+
+| 条目              | 现状                                     | 关联问题 |
+| ----------------- | ---------------------------------------- | -------- |
+| 部署 TLS/证书验收 | 仅模板；本地 loopback 无认证             | BUG-004  |
+| 真实设备联调      | 未接真实模态；工作流默认关闭；AET 不一致 | BUG-007  |
+| 容器/备份恢复演练 | Docker 未实跑；备份恢复零测试            | BUG-011  |
+| MPPS 引用完整性   | 无索引/外键、删除无校验                  | BUG-001  |
+| 监控告警          | 无 `/metrics`、无告警                    | BUG-006  |
+
+### 6.4 最近验证记录
+
+- **后端定向测试（静态计数合计 84 项）**：health 2 / pacs 23 / pacsWorkflow 18 / mpps 3 / pacsReports 14 / dicomAnnotations 7 / security 9 / orthancPacs 4 / pacsSecurity 4。逐文件单独运行，`dicomAnnotations` 与 `pacs` 需 `PACS_BACKEND=mini`。
+- **Web**：类型检查通过；`test:run` 10 文件 64 项通过（含 PACS 视口配置 6 项）；生产构建通过（仅既有非阻断告警）。
+- **浏览器回归（人工）**：MPR/3D/Cine、双/四/单视口、报告草稿→审核→签发→重开、权限只读、标注导出/导入复现均通过；无未捕获 JS 异常。
+- **移动端**：登录、检查列表、逐帧预览、失败重试通过；OT 样例 PNG 返回 415 属已知架构限制。
+
+> 每次更新请附环境指纹：commit sha / Node 版本 / OS / 浏览器版本 / 执行时间。
+
+### 6.5 下一步（摘要）
+
+1. 部署环境 TLS/证书与密钥验收。
+2. 真实模态设备联调（MWL/HL7/MPPS/C-STORE，统一 AET）。
+3. 容器构建、Compose 启动、备份→恢复演练（RTO/RPO）。
+4. 修复 MPPS 引用完整性（迁移加索引 + `ON DELETE RESTRICT` + 删除保护测试）。
+5. 增加 `/metrics` 与告警、引入 Playwright 替代部分人工回归。
+
+> 详细 Step、变更清单与逐步验证见 [`p5-plan.md`](./p5-plan.md)；全部 BUG 与坑点正文见 [`pacs.md`](../../.agents/skills/pitfalls/references/pacs.md)。
+
+---
+
+## 7. 验收标准与验证方式
+
+### 7.1 DoD 摘要
+
+| 维度 | 生产验收条件                                             |
+| ---- | -------------------------------------------------------- |
+| 功能 | 各阶段核心流程在目标环境可复现                           |
+| 安全 | TLS/证书、RBAC、审计留存验收通过（对应 BUG-004/009/010） |
+| 性能 | 首帧/MPR 构建/STOW 吞吐有量化基线                        |
+| 运维 | 容器启动、备份→恢复演练（RTO/RPO）完成                   |
+
+> 仅“本地验证”不算生产验收；浏览器 “E2E” 实为**人工回归（非自动化）**。
+
+### 7.2 阶段收口四项
+
+每个阶段收口固定四项，缺一项不得标记阶段完成：
+
+| 项         | 命令 / 动作                                                                  | 通过标准                                       |
+| ---------- | ---------------------------------------------------------------------------- | ---------------------------------------------- |
+| 静态与构建 | `pnpm --filter <pkg> build`；Web 类型检查                                    | 无新增 error                                   |
+| 定向测试   | `cd packages/backend && node test-runner.js __tests__/<file>.test.js`        | 相关测试文件全通过（**禁止全量**，见 BUG-005） |
+| Web 测试   | `packages/web` 的 `test:run`                                                 | 用例全通过，PACS 视口配置无回归                |
+| 目标环境   | 浏览器人工回归 / 移动端真机 / `docker compose up` + `/readyz` / 真实模态联调 | 流程可复现并留痕                               |
+
+> 验证记录必须附**环境指纹**：commit sha / Node 版本 / OS / 浏览器或设备型号 / 执行时间。
+> P5 具体到 Step 的命令见 [`p5-plan.md`](./p5-plan.md) §4。
+
+## 8. 决策记录（已拒绝的备选方案）
+
+> 避开重复讨论；功能范围本身见 §1「本期不做」。
+
+| 备选方案                             | 拒绝理由                                                |
+| ------------------------------------ | ------------------------------------------------------- |
+| 引入 K8s / Helm 部署                 | 规模与运维能力未到，Compose 足够；调试成本大于收益      |
+| PACS 拆成独立仓库                    | 破坏 monorepo 共享中间件、统一响应与统一构建链          |
+| `/metrics` 用独立 sidecar / exporter | 多一个组件与端口，收益不明显，直接在后端路由暴露        |
+| 立即替换 `dcmjs-dimse`               | 无等价比对结论前不换；先评估适用性（BUG-002 保持 OPEN） |
+| 为每个阶段建 `plans/` 子目录         | 当前阶段数量少，平铺更直观，也便于与参考项目对齐        |
+| 事后补写 P1–P4 实施方案              | 过程无法还原，反推等于编造；只保留 §6 的结论            |
+| 移动端原生 DICOM 解码                | 超出本期范围，当前 PNG 逐帧预览已满足基本调阅           |
+
+## 9. 开放问题（需拍板）
+
+| #   | 问题                                                        | 影响        | 建议默认                                                 |
+| --- | ----------------------------------------------------------- | ----------- | -------------------------------------------------------- |
+| 1   | TLS 证书来源（自有 CA / 医院统一 CA / 公网 CA）与轮换责任人 | P5 Step 3/4 | 部署方提供，开发侧只交付配置与验证脚本                   |
+| 2   | 备份 RTO / RPO 目标值                                       | P5 Step 4   | 先按 RTO ≤ 2h、RPO ≤ 24h 演练，再按院方要求调整          |
+| 3   | 真实模态设备档期与 AET 命名归属                             | P5 Step 6   | 未到位时用 Orthanc peer / dcm4che 模拟，结论标注「模拟」 |
+| 4   | 监控栈选型（Prometheus 自建 / 复用院方 Zabbix / 云监控）    | P5 Step 5   | 先只暴露 `/metrics`，告警规则随选型落地                  |
+| 5   | 工作流默认开关 + 是否做最小工作单 UI（BUG-012）             | P5 Step 6   | 先补开关说明；UI 视联调需要再排期                        |
+| 6   | 是否引入 Playwright 替代部分人工回归                        | P5 Step 7   | 本期不引入，先记录人工回归脚本化清单                     |
+
+---
+
+## 10. 本地验证结果（原始记录）
+
+> 当前进度摘要见 §6.4；此处保留完整原始记录与测试台账。
+
+### 2026-11-25 · 定向后端测试（历史记录，计数已过期）
+
+| 测试文件                   | 结果      | 说明                                      |
+| -------------------------- | --------- | ----------------------------------------- |
+| `health.test.js`           | 2 passed  | 存活/就绪检查                             |
+| `pacsWorkflow.test.js`     | 7 passed  | MWL、HL7、MPPS、`.wl` 发布                |
+| `mpps.test.js`             | 3 passed  | N-CREATE/N-SET、状态码、命令 UID          |
+| `pacsReports.test.js`      | 14 passed | 报告状态流、职责分离、乐观锁              |
+| `dicomAnnotations.test.js` | 4 passed  | GSPS/SR 导入导出（`PACS_BACKEND=mini`）   |
+| `pacs.test.js`             | 18 passed | mini-PACS 定向回归（`PACS_BACKEND=mini`） |
+| `security.test.js`         | 9 passed  | 认证、RBAC、审计与拒绝尝试                |
+
+每个文件均单独启动进程，未运行全量测试套件。
+
+**浏览器与构建**：Web admin 登录、40 切片合成 CT 调阅、模板 `12131`、报告草稿→审核→签发→重新打开、审计查询、MPR/3D/Cine 均通过；viewer 影像/报告只读、写操作按钮禁用、直调批注/归档/审计接口被拒并落审计；GSPS/SR 导出与真实文件 UI 导入通过（清空、绘制 `125 mm` 长度批注、保存、重载复现）；移动端 Web 登录/检查列表/`1/40`→`2/40` 翻帧通过、模拟下载失败显示重试并恢复；`pnpm build-only` 成功、`pnpm build` 被既有非 PACS 类型错误阻断；`pnpm build:web` 成功（HBuilderX 5.34）。
+
+**运维与边界**：`/healthz`、`/readyz` 返回 200（就绪检查含 MySQL+Orthanc）；备份/恢复 CLI 帮助与“缺 `--confirm RESTORE` 拒绝执行”保护已验证（未对真实数据执行）；Docker CLI 不可用，Compose 仅静态审查。精确清理 1 条失败测试孤儿 MPPS（SOP UID `1.2.826.0.1.3680043.10.999.54848900.1`）；另发现 9 条 2026-11-24 历史 MPPS 指向已删除工作单（id 2–10），判断为历史集成测试残留，保留待确认。结构性根因：`pacs_mpps.worklist_id` 无索引/外键、`deleteWorklist` 不检查关联 MPPS、`CREATE TABLE IF NOT EXISTS` 不 retrofit 现有库。
+
+### 2026-11-28 · 复跑与真实浏览器回归
+
+- `pnpm --filter hs-sf-web type-check`：通过。
+- `pnpm --filter hs-sf-web test:run`：10 文件、64 项全部通过（含 PACS 视口配置 6 项）。
+- 后端逐文件复跑共 78 项通过、1 项按平台跳过；未运行触碰共享影像库的全量套件。
+- `pnpm --filter hs-sf-web build`：类型检查与生产构建通过（仅 Cornerstone codec 外部化、PACS chunk 体积、`hs-admin-ui` CommonJS 既有告警）。
+- 真实 Edge + WebGL 回归通过：默认冠状/轴位双视口、四视口、单视口矢状位、STACK 窗位/反色/镜像、Cine 播放/暂停、3D、报告抽屉、OT→CT 序列往返、活动视口 B；无未捕获 JS 异常。OT 样例 PNG 缩略图后端返回 415，前端占位图降级；CT 原始/MPR/3D/逐帧不受影响。合成 CT 冠/矢状位边缘状属本地样例几何特征，生产前仍需真实模态验收。
+
+### 最终风险回归
+
+- 批注事件改由全局 `eventTarget` 监听并按引擎/视口/引用影像隔离；加载、模式切换、保存期间不误标未保存修改。
+- 批注计数/脏状态仅统计可持久化工具，MPR 自动 `Crosshairs` 不计入；真实 Length 绘制、未保存确认、删除复测通过。
+- 无序列检查清理序列状态/影像映射/切片计数/批注状态/视口，画布归零，再进 CT 正常恢复。
+- 连续 3 次 CT→退出→重进无旧视口/旧批注/残留画布/异常播放；Cine 启动即切 MPR 竞态复测通过；体积缓存带实例与构建代次标识，过期构建只销毁自身产物。
+
+### 测试台账校正（2026-12-09）
+
+原 57 / 78 项计数已过期且部分自相矛盾，以下为按 `__tests__/` 实际 `it/test` 静态计数校正（含个别按平台 skip）：
+
+| 测试文件                   | 计数   | 环境要求                     |
+| -------------------------- | ------ | ---------------------------- |
+| `health.test.js`           | 2      | 常规                         |
+| `pacs.test.js`             | 23     | `PACS_BACKEND=mini`          |
+| `pacsWorkflow.test.js`     | 18     | —                            |
+| `mpps.test.js`             | 3      | —                            |
+| `pacsReports.test.js`      | 14     | —                            |
+| `dicomAnnotations.test.js` | 7      | `PACS_BACKEND=mini`          |
+| `security.test.js`         | 9      | —                            |
+| `orthancPacs.test.js`      | 4      | 需本地 Orthanc（旧版未登记） |
+| `pacsSecurity.test.js`     | 4      | 需本地（旧版未登记）         |
+| **合计**                   | **84** | 逐文件单独运行，禁止全量套件 |
+
+> - `dicomAnnotations` 与 `pacs` 必须 `PACS_BACKEND=mini`。
+> - `build` 结论：2026-11-25 记“被非 PACS 类型错误阻断”，2026-11-28 记“通过”，以 2026-11-28 为准。
+> - 建议每次更新附**环境指纹**：commit sha / Node 版本 / OS / 浏览器版本 / 执行时间。
+
+---
+
+## 11. 剩余上线前工作（三段式）
+
+每条按「缺口 → 修复/落点 → 验收方式」，并与 [`pacs.md`](../../.agents/skills/pitfalls/references/pacs.md) 的 BUG 台账对齐：
+
+1. **Orthanc/Node TLS 与凭据验收** — 缺口：部署环境未启用认证/TLS；本地 loopback 无认证。落点：`orthanc/orthanc.production.json` + `.env`（`ORTHANC_USER/PASSWORD`、`ORTHANC_TLS_*`、`HTTPS_ENABLED`）；`docker-compose.yml` 已用 `${VAR:?}` 校验。验收：真实证书 + 网络/密钥验收记录，`/readyz` 200。
+2. **真实设备联调（MWL / HL7 ORM-ORU / MPPS / C-STORE）** — 缺口：仅本地集成，未接真实模态；`MPPS_ENABLED`/`HL7_ENABLED` 默认关闭；AET `HS_MPPS`≠`HS_PACS`。落点：`config/workflow.js` 与 `.env` 开启并统一 AET。验收：真实模态查询工作单、状态回写、C-STORE 全链路通过。
+3. **容器与备份恢复演练** — 缺口：Compose 未实跑；备份恢复零测试、需停机。落点：`docker-compose.yml`、`scripts/backupPacs.js`、`scripts/restorePacs.js`（`--confirm RESTORE` 已验）。验收：隔离环境 `docker compose config` → 起容器 → 备份→恢复演练（记录 RTO/RPO）。
+4. **MPPS 引用完整性修复** — 缺口：`pacs_mpps.worklist_id` 无索引/外键，`deleteWorklist` 不校验关联 MPPS。落点：迁移加 `idx_worklist_id` + `ON DELETE RESTRICT`；事务内锁父单并拒绝删除关联记录。验收：删除保护测试 + 精确清理历史孤儿。
+5. **监控告警与 E2E 自动化** — 缺口：无 `/metrics`、无告警；浏览器“E2E”为人工回归。落点：新增指标端点与健康看板；引入 Playwright 替代部分人工回归。验收：指标可采集、关键告警可触发、自动化 E2E 守护核心流程。
+6. **高可用与合规（可后续）**：负载均衡、MySQL 复制、共享存储、数据生命周期（去标识/PHI/保留策略）单独立项。
+7. **Android/iOS 真机能力**：如需原生诊断级解码，单独立项；当前移动端仅基础 PNG 预览。
+
+---
+
+## 附录 A · 运行与验证
+
+```bash
+# 后端（packages/backend）
+npm start                       # node src/index.js（生产/本地）
+npm run dev                     # nodemon 热重载
+node scripts/migratePacs.js     # 非破坏迁移：建/补 PACS 表（含 pacs_audit_log）
+node scripts/seedPacsUsers.js   # 本地测试角色账号 tech/radio/viewer（密码 123456）
+npm test                        # 全部测试（禁止用于本地影像库；请只跑目标测试文件）
+node test-runner.js __tests__/security.test.js   # 仅跑隔离安全测试（推荐，不碰影像）
+
+# Orthanc 内核（packages/backend/orthanc，免安装）
+./start-orthanc.sh              # 或 powershell ./start-orthanc.ps1
+# HTTP 8042 / DICOM C-STORE 4242 / AET HS_PACS
+
+# 前端（packages/web）
+npm run dev                     # Vite，端口 8091，/sf-web 代理到后端 3001
+```
+
+后端模式由 `.env` 的 `PACS_BACKEND` 切换：代码默认 `mini`（`config/orthanc.js`，DB+磁盘，保证未部署 Orthanc 时仍可运行）/ `orthanc`（经 OrthancClient 代理到 Orthanc 内核；本仓库 `.env` 设为 orthanc）。测试经 `test-runner.js` 强制 `PACS_BACKEND=mini` 隔离。
+
+### 本期新增验证命令
+
+```bash
+# packages/backend：每个测试文件单独运行，禁止全量测试；test-runner 固定 NODE_ENV=test、PACS_BACKEND=mini
+node test-runner.js __tests__/health.test.js --runInBand --silent
+node test-runner.js __tests__/pacsWorkflow.test.js --runInBand --silent
+node test-runner.js __tests__/mpps.test.js --runInBand --silent
+node test-runner.js __tests__/pacsReports.test.js --runInBand --silent
+node test-runner.js __tests__/dicomAnnotations.test.js --runInBand --silent
+node test-runner.js __tests__/pacs.test.js --runInBand --silent
+node test-runner.js __tests__/security.test.js --runInBand --silent
+
+# packages/web：类型检查、测试与生产构建
+pnpm type-check
+pnpm test:run
+pnpm build
+
+# packages/app：Web 预览产物
+pnpm build:web
+
+# packages/backend：帮助与恢复保护（不会执行恢复）
+node scripts/backupPacs.js --help
+node scripts/restorePacs.js --help
+node scripts/restorePacs.js --from /tmp/not-a-real-backup
+```
+
+## 附录 B · 关键约定
+
+- 响应契约统一 `{code:1|0, data, msg}`；认证/授权失败返回 HTTP 200 + `code:0`（前端按 code 判定）。
+- 五层结构 routes→controllers→services→models→validators；导入别名 `#config/#controllers/#middleware/#models/#routes/#services/#utils/#validators`。
+- 迁移单一数据源 `scripts/pacsSchema.js`（`pacsTables` 数组，`CREATE TABLE IF NOT EXISTS`），迁移/初始化/测试共用。
+- 坑点正文（Orthanc UID 映射 → P-P2-01；Cornerstone XHR 注入 JWT → P-P3-01；角色不入 JWT → P-P3-02；MPPS 孤儿 → P-P3-03；压缩语法预览 415 → P-P3-04）见 [`pitfalls/references/pacs.md`](../../.agents/skills/pitfalls/references/pacs.md)。
+
+## 附录 C · 安全 caution（务必遵守）
+
+- `scripts/initAdmin.js` 是**破坏性**脚本（`DROP DATABASE`）——**严禁**对现有库运行。
+- `__tests__/pacs.test.js` 当前通过 `cleanupPacsTestData` 按测试生成的精确 UID/账号清理，但全量套件仍包含其他共享库测试——**不要**跑全量测试套件，只单独跑目标测试文件。
+- `packages/backend/.env` 已 `git rm --cached` 停止跟踪，本地 JWT/Orthanc 凭据已轮换；旧值仍存在于 Git 历史，生产前需按组织流程处理历史泄露。
+- 样例/真实 CT 影像**仅本地测试用**；Orthanc 当前 loopback 绑定、未开认证，仅供本地联调。
+
+## 附录 D · 术语与报告状态机
+
+### 术语/缩写
+
+| 术语                                 | 含义                                                       |
+| ------------------------------------ | ---------------------------------------------------------- |
+| C-ECHO / STOW-RS / QIDO-RS / WADO-RS | DICOM 连通性校验 / 影像入库 / 检索 / 取回（Web 风格 REST） |
+| MWL                                  | Modality Worklist，模态工作单                              |
+| MPPS                                 | Modality Performed Procedure Step，检查执行步骤回写        |
+| HL7 ORM / ORU / MLLP                 | 医嘱 / 结果消息 / 传输协议                                 |
+| GSPS / SR                            | 灰度软拷贝呈现状态 / 结构化报告（标准批注交换）            |
+| AET                                  | AE Title（DICOM 应用实体名，如 `HS_PACS`）                 |
+| Orthanc 内部 ID                      | Orthanc REST 用内部 ID，DICOM UID 需 `/tools/lookup` 映射  |
+| PHI                                  | 受保护的健康信息                                           |
+
+### 报告状态机
+
+`draft`（草稿）→ `reviewed`（审核）→ `signed`（签发）→ `reopened`（重新打开回到草稿/审核）。
+约束：仅作者可改草稿；作者≠审核/签发人；仅记录中的审核人可签发；所有更新强制正数 `version` 乐观锁（冲突返回 409）。
