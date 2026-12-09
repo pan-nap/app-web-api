@@ -1,33 +1,22 @@
 <template>
   <aside class="pacs-study-browser" aria-label="检查与序列浏览">
     <header class="study-header">
-      <div class="study-heading">
-        <span class="study-mark"><bc-icon name="el-FirstAidKit" :size="14" /></span>
-        <strong>{{ currentStudy?.patientName || '未选择检查' }}</strong>
-      </div>
-      <dl class="patient-meta">
-        <div v-if="studySummary.patientId">
-          <dt>ID</dt>
-          <dd>{{ studySummary.patientId }}</dd>
-        </div>
-        <div v-if="studySummary.patientSex">
-          <dt>性别</dt>
-          <dd>{{ studySummary.patientSex }}</dd>
-        </div>
-        <div v-if="studySummary.accessionNumber">
-          <dt>申请号</dt>
-          <dd>{{ studySummary.accessionNumber }}</dd>
-        </div>
-      </dl>
-      <div v-if="studySummary.studyDate" class="study-date">
-        <bc-icon name="el-Calendar" :size="12" />
-        <span>{{ formatStudyDate(studySummary.studyDate) }} {{ studySummary.studyTime || '' }}</span>
-      </div>
-      <div v-if="studySummary.modalities.length" class="modality-list" aria-label="检查模态">
-        <span v-for="modality in studySummary.modalities" :key="modality" class="modality-badge">
-          {{ modality }}
+      <div class="study-title-row">
+        <PacsIcon name="series" :size="13" class="study-mark" />
+        <strong class="study-name" :title="currentStudy?.patientName || '未选择检查'">{{ currentStudy?.patientName || "未选择检查" }}</strong>
+        <span class="study-modalities">
+          <span v-for="modality in studySummary.modalities" :key="modality" class="modality-badge">
+            {{ modality }}
+          </span>
         </span>
-        <span class="study-count">{{ studySummary.numberOfSeries }} 序列</span>
+      </div>
+      <div class="study-meta-row">
+        <span v-if="studySummary.patientId" class="meta-item"> <em>ID</em>{{ studySummary.patientId }} </span>
+        <span v-if="studySummary.patientSex" class="meta-item"> <em>性别</em>{{ studySummary.patientSex }} </span>
+        <span v-if="studySummary.accessionNumber" class="meta-item"> <em>申请号</em>{{ studySummary.accessionNumber }} </span>
+        <span v-if="studySummary.studyDate" class="meta-item meta-date">
+          <em>检查时间</em>{{ formatStudyDate(studySummary.studyDate) }} {{ studySummary.studyTime || "" }}
+        </span>
       </div>
     </header>
 
@@ -43,6 +32,7 @@
         @click="activeTab = 'series'"
       >
         序列
+        <span class="tab-count">{{ seriesList.length }}</span>
       </button>
       <button
         id="pacs-history-tab"
@@ -54,42 +44,14 @@
         :class="{ 'is-active': activeTab === 'history' }"
         @click="activeTab = 'history'"
       >
-        关联&amp;历史检查
+        关联&amp;历史
+        <span class="tab-count">{{ studies.length }}</span>
       </button>
     </div>
 
-    <form class="filter-row" aria-label="检查筛选" @submit.prevent="handleQuery">
-      <label class="filter-field patient-field" for="pacs-patient-id">
-        <span class="sr-only">患者 ID</span>
-        <bc-icon name="el-User" :size="12" />
-        <input
-          id="pacs-patient-id"
-          v-model="patientId"
-          type="search"
-          autocomplete="off"
-          placeholder="患者 ID"
-          @keydown.enter.prevent="handleQuery"
-        />
-      </label>
-      <label class="filter-field date-field" for="pacs-study-date">
-        <span class="sr-only">检查日期</span>
-        <bc-icon name="el-Calendar" :size="12" />
-        <input id="pacs-study-date" v-model="studyDate" type="date" />
-      </label>
-      <button class="search-button" type="submit" aria-label="查询检查" title="查询检查">
-        <bc-icon name="el-Search" :size="14" />
-      </button>
-    </form>
-
     <div v-loading="loading" class="browser-content">
-      <section
-        v-if="activeTab === 'series'"
-        id="pacs-series-panel"
-        class="series-panel"
-        role="tabpanel"
-        aria-labelledby="pacs-series-tab"
-      >
-        <div class="list-summary">共 {{ seriesList.length }} 个序列，{{ totalImages }} 个图像</div>
+      <section v-if="activeTab === 'series'" id="pacs-series-panel" class="series-panel" role="tabpanel" aria-labelledby="pacs-series-tab">
+        <div class="list-summary">共 {{ seriesList.length }} 个序列，{{ totalImages }} 个影像</div>
         <div v-if="seriesList.length" class="series-list" aria-label="序列列表">
           <button
             v-for="series in seriesList"
@@ -110,41 +72,48 @@
                 loading="lazy"
                 @error="onSeriesImageError(series.seriesInstanceUid)"
               />
-              <span v-else class="thumbnail-placeholder">
-                <bc-icon name="el-Picture" :size="22" />
-                <span>{{ series.modality || '影像' }}</span>
-              </span>
-              <span class="series-number">{{ series.seriesNumber ?? '-' }}</span>
+              <PacsIcon v-else name="series" :size="16" class="thumbnail-placeholder" />
             </span>
             <span class="series-info">
-              <span class="series-title">
-                <strong>{{ series.modality || '影像' }}</strong>
-                <span>{{ getSeriesImageCount(series) }} 图像</span>
+              <span class="series-title-row">
+                <span class="series-title">序列 {{ series.seriesNumber ?? "-" }}</span>
+                <span class="series-modality">{{ series.modality || "影像" }}</span>
               </span>
               <span class="series-detail">
-                <span>层厚 {{ getSeriesSliceThickness(series) }}</span>
-                <bc-icon
-                  v-if="series.seriesInstanceUid === currentSeriesUid"
-                  name="el-Select"
-                  :size="13"
-                />
+                {{ getSeriesImageCount(series) }} image<template v-if="getSeriesSliceThickness(series)">
+                  · {{ getSeriesSliceThickness(series) }}</template
+                >
               </span>
             </span>
           </button>
         </div>
         <div v-else class="empty-state">
-          <bc-icon name="el-Files" :size="24" />
-          <span>{{ currentStudy ? '暂无序列' : '请先选择检查' }}</span>
+          <PacsIcon name="series" :size="22" />
+          <span>{{ currentStudy ? "暂无序列" : "请先选择检查" }}</span>
         </div>
       </section>
 
-      <section
-        v-else
-        id="pacs-history-panel"
-        class="history-panel"
-        role="tabpanel"
-        aria-labelledby="pacs-history-tab"
-      >
+      <section v-else id="pacs-history-panel" class="history-panel" role="tabpanel" aria-labelledby="pacs-history-tab">
+        <form class="filter-row" aria-label="检查筛选" @submit.prevent="handleQuery">
+          <label class="filter-field patient-field" for="pacs-patient-id">
+            <span class="sr-only">患者 ID</span>
+            <input
+              id="pacs-patient-id"
+              v-model="patientId"
+              type="search"
+              autocomplete="off"
+              placeholder="患者 ID"
+              @keydown.enter.prevent="handleQuery"
+            />
+          </label>
+          <label class="filter-field date-field" for="pacs-study-date">
+            <span class="sr-only">检查日期</span>
+            <input id="pacs-study-date" v-model="studyDate" type="date" />
+          </label>
+          <button class="search-button" type="submit" aria-label="查询检查" title="查询检查">
+            <PacsIcon name="history" :size="13" />
+          </button>
+        </form>
         <div class="list-summary">关联及历史检查 {{ studies.length }} 项</div>
         <div v-if="studies.length" class="history-list" aria-label="历史检查列表">
           <button
@@ -159,25 +128,21 @@
           >
             <span class="history-topline">
               <strong>{{ formatStudyDate(study.studyDate) }}</strong>
-              <span v-if="study.studyInstanceUid === currentStudyUid" class="current-badge">
-                当前
-              </span>
+              <span v-if="study.studyInstanceUid === currentStudyUid" class="current-badge">当前</span>
             </span>
             <span class="history-modality">
               <span v-for="modality in getStudyModalities(study)" :key="modality" class="modality-badge">
                 {{ modality }}
               </span>
               <span v-if="!getStudyModalities(study).length" class="modality-badge">影像</span>
-              <span class="history-time">{{ study.studyTime || '--:--' }}</span>
+              <span class="history-time">{{ study.studyTime || "--:--" }}</span>
             </span>
-            <span class="history-description">{{ study.accessionNumber || study.patientName || '检查' }}</span>
-            <span class="history-count">
-              {{ study.numberOfSeries ?? 0 }} 序列 · {{ study.numberOfInstances ?? 0 }} 图像
-            </span>
+            <span class="history-description">{{ study.accessionNumber || study.patientName || "检查" }}</span>
+            <span class="history-count"> {{ study.numberOfSeries ?? 0 }} 序列 · {{ study.numberOfInstances ?? 0 }} 图像 </span>
           </button>
         </div>
         <div v-else class="empty-state">
-          <bc-icon name="el-Document" :size="24" />
+          <PacsIcon name="history" :size="22" />
           <span>暂无关联或历史检查</span>
         </div>
       </section>
@@ -191,87 +156,87 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import type { PacsSeries, PacsStudy } from '@/stores/pacs'
-import { formatStudyDate } from '../pacsViewer'
+import { computed, ref } from "vue";
+import type { PacsSeries, PacsStudy } from "@/stores/pacs";
+import { formatStudyDate } from "../pacsViewer";
+import PacsIcon from "../icons/PacsIcon.vue";
 
 const props = withDefaults(
   defineProps<{
-    studies: PacsStudy[]
-    currentStudy: PacsStudy | null
-    seriesList: PacsSeries[]
-    currentStudyUid: string
-    currentSeriesUid: string
-    thumbnails: Record<string, string>
-    loading?: boolean
+    studies: PacsStudy[];
+    currentStudy: PacsStudy | null;
+    seriesList: PacsSeries[];
+    currentStudyUid: string;
+    currentSeriesUid: string;
+    thumbnails: Record<string, string>;
+    loading?: boolean;
   }>(),
   {
-    loading: false,
-  },
-)
+    loading: false
+  }
+);
 
 const emit = defineEmits<{
-  (event: 'select-study', studyUid: string): void
-  (event: 'select-series', seriesUid: string): void
-  (event: 'query', payload: { patientId?: string; studyDate?: string }): void
-}>()
+  (event: "select-study", studyUid: string): void;
+  (event: "select-series", seriesUid: string): void;
+  (event: "query", payload: { patientId?: string; studyDate?: string }): void;
+}>();
 
-const activeTab = ref<'series' | 'history'>('series')
-const patientId = ref('')
-const studyDate = ref('')
-const failedThumbnails = ref(new Set<string>())
+const activeTab = ref<"series" | "history">("series");
+const patientId = ref("");
+const studyDate = ref("");
+const failedThumbnails = ref(new Set<string>());
 
 const studySummary = computed(() => ({
-  patientId: props.currentStudy?.patientId ?? '',
-  patientSex: props.currentStudy?.patientSex ?? '',
-  accessionNumber: props.currentStudy?.accessionNumber ?? '',
-  studyDate: props.currentStudy?.studyDate ?? '',
-  studyTime: props.currentStudy?.studyTime ?? '',
+  patientId: props.currentStudy?.patientId ?? "",
+  patientSex: props.currentStudy?.patientSex ?? "",
+  accessionNumber: props.currentStudy?.accessionNumber ?? "",
+  studyDate: props.currentStudy?.studyDate ?? "",
+  studyTime: props.currentStudy?.studyTime ?? "",
   modalities: getStudyModalities(props.currentStudy),
-  numberOfSeries: props.currentStudy?.numberOfSeries ?? props.seriesList.length,
-}))
+  numberOfSeries: props.currentStudy?.numberOfSeries ?? props.seriesList.length
+}));
 
-const totalImages = computed(() =>
-  props.seriesList.reduce((total, series) => total + getSeriesImageCount(series), 0),
-)
+const totalImages = computed(() => props.seriesList.reduce((total, series) => total + getSeriesImageCount(series), 0));
 
-const closedSeriesCount = computed(() =>
-  props.seriesList.filter((series) => {
-    const status = (series as PacsSeries & { seriesStatus?: string | null }).seriesStatus
-    return ['CLOSED', 'closed', 'COMPLETE', 'complete'].includes(status ?? '')
-  }).length,
-)
+const closedSeriesCount = computed(
+  () =>
+    props.seriesList.filter((series) => {
+      const status = (series as PacsSeries & { seriesStatus?: string | null }).seriesStatus;
+      return ["CLOSED", "closed", "COMPLETE", "complete"].includes(status ?? "");
+    }).length
+);
 
 function getStudyModalities(study: PacsStudy | null): string[] {
-  return study?.modalities?.filter(Boolean) ?? []
+  return study?.modalities?.filter(Boolean) ?? [];
 }
 
 function getSeriesImageCount(series: PacsSeries): number {
-  return series.numberOfInstances ?? series.instances?.length ?? 0
+  return series.numberOfInstances ?? series.instances?.length ?? 0;
 }
 
 function getSeriesSliceThickness(series: PacsSeries): string {
-  if (series.sliceThickness == null || series.sliceThickness === '') return '-'
-  return `${series.sliceThickness} mm`
+  if (series.sliceThickness == null || series.sliceThickness === "") return "";
+  return `${series.sliceThickness} mm`;
 }
 
 function seriesCardLabel(series: PacsSeries): string {
-  return `序列 ${series.seriesNumber ?? '-'}，${series.modality || '影像'}，${getSeriesImageCount(series)} 个图像`
+  return `序列 ${series.seriesNumber ?? "-"}，${series.modality || "影像"}，${getSeriesImageCount(series)} 个图像`;
 }
 
 function historyCardLabel(study: PacsStudy): string {
-  return `${formatStudyDate(study.studyDate)} ${study.studyTime || ''}，${getStudyModalities(study).join('、') || '影像'}检查`
+  return `${formatStudyDate(study.studyDate)} ${study.studyTime || ""}，${getStudyModalities(study).join("、") || "影像"}检查`;
 }
 
 function onSeriesImageError(seriesUid: string) {
-  failedThumbnails.value.add(seriesUid)
+  failedThumbnails.value.add(seriesUid);
 }
 
 function handleQuery() {
-  emit('query', {
+  emit("query", {
     patientId: patientId.value.trim() || undefined,
-    studyDate: studyDate.value || undefined,
-  })
+    studyDate: studyDate.value || undefined
+  });
 }
 </script>
 
@@ -285,136 +250,116 @@ function handleQuery() {
   min-height: 0;
   box-sizing: border-box;
   overflow: hidden;
-  border-right: 1px solid #2a3038;
-  background: #111418;
-  color: #d5d9df;
+  border-right: 1px solid #46505d;
+  background: #2f3742;
+  color: #dfe4ea;
   font-size: 12px;
 }
 
 .study-header {
   flex: 0 0 auto;
-  padding: 12px 12px 10px;
-  border-bottom: 1px solid #2a3038;
-  background: #181c22;
+  padding: 7px 10px 8px;
+  border-bottom: 1px solid #46505d;
+  background: #2a313b;
 }
 
-.study-heading,
-.study-date,
-.modality-list,
-.patient-meta,
-.patient-meta > div,
+.study-title-row,
+.study-meta-row,
 .browser-tabs,
 .filter-row,
-.filter-field,
 .list-summary,
-.series-card,
-.series-title,
-.series-detail,
+.series-title-row,
 .history-topline,
-.history-modality,
-.browser-footer {
+.history-modality {
   display: flex;
   align-items: center;
 }
 
-.study-heading {
-  gap: 7px;
+.study-title-row {
+  gap: 6px;
   min-width: 0;
-  font-size: 13px;
-}
-
-.study-heading strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .study-mark {
-  display: inline-flex;
   flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border: 1px solid #4b3b29;
-  border-radius: 4px;
-  background: #2b241c;
-  color: #f0a64a;
+  color: #9fc6ec;
 }
 
-.patient-meta {
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin: 9px 0 0;
-}
-
-.patient-meta > div {
+.study-name {
+  flex: 1 1 auto;
   min-width: 0;
-  gap: 5px;
-}
-
-.patient-meta dt {
-  color: #8b949f;
-}
-
-.patient-meta dd {
-  margin: 0;
   overflow: hidden;
-  color: #b8c0c9;
+  color: #eef2f6;
+  font-size: 12px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.study-date {
-  gap: 5px;
-  margin-top: 7px;
-  color: #8b949f;
-  font-variant-numeric: tabular-nums;
+.study-modalities {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 3px;
+  margin-left: auto;
 }
 
-.modality-list {
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 9px;
-}
-
-.modality-badge,
-.current-badge {
+.modality-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 17px;
-  padding: 1px 5px;
-  border: 1px solid #38414c;
-  border-radius: 3px;
-  background: #222831;
-  color: #cbd2da;
-  font-size: 10px;
+  height: 15px;
+  padding: 0 4px;
+  border: 1px solid #3f7fbf;
+  border-radius: 2px;
+  background: #26405c;
+  color: #9fc6ec;
+  font-size: 9px;
   line-height: 1;
 }
 
-.study-count {
-  margin-left: auto;
-  color: #8b949f;
+.study-meta-row {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 5px;
+  color: #98a3b0;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.meta-item {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-item em {
+  margin-right: 4px;
+  color: #7e8a98;
+  font-style: normal;
 }
 
 .browser-tabs {
   flex: 0 0 auto;
-  gap: 18px;
-  height: 39px;
-  padding: 0 12px;
-  border-bottom: 1px solid #2a3038;
-  background: #181c22;
+  gap: 16px;
+  height: 32px;
+  padding: 0 10px;
+  border-bottom: 1px solid #46505d;
+  background: #2a313b;
 }
 
 .browser-tab {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   align-self: stretch;
   padding: 0;
   border: 0;
   background: transparent;
-  color: #8b949f;
+  color: #98a3b0;
   font: inherit;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
 }
@@ -426,15 +371,34 @@ function handleQuery() {
   left: 0;
   height: 2px;
   background: transparent;
-  content: '';
+  content: "";
 }
 
 .browser-tab.is-active {
-  color: #f0a64a;
+  color: #ffffff;
 }
 
 .browser-tab.is-active::after {
-  background: #f0a64a;
+  background: #2f7bd4;
+}
+
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 7px;
+  background: #46505d;
+  color: #c4ccd6;
+  font-size: 9px;
+  line-height: 1;
+}
+
+.browser-tab.is-active .tab-count {
+  background: #2f7bd4;
+  color: #ffffff;
 }
 
 .browser-tab:focus-visible,
@@ -442,34 +406,34 @@ function handleQuery() {
 .series-card:focus-visible,
 .history-card:focus-visible,
 .filter-field:focus-within {
-  outline: 1px solid #f0a64a;
+  outline: 1px solid #3f7fbf;
   outline-offset: -1px;
 }
 
 .filter-row {
   flex: 0 0 auto;
-  gap: 5px;
-  padding: 8px 9px;
-  border-bottom: 1px solid #2a3038;
+  gap: 4px;
+  padding: 7px 8px;
+  border-bottom: 1px solid #3d4753;
 }
 
 .filter-field {
   min-width: 0;
-  height: 27px;
+  height: 26px;
   gap: 4px;
   padding: 0 6px;
-  border: 1px solid #2a3038;
+  border: 1px solid #46505d;
   border-radius: 3px;
-  background: #181c22;
-  color: #8b949f;
+  background: #343d49;
+  color: #98a3b0;
 }
 
 .patient-field {
-  flex: 1 1 90px;
+  flex: 1 1 84px;
 }
 
 .date-field {
-  flex: 0 1 114px;
+  flex: 0 1 110px;
 }
 
 .filter-field input {
@@ -479,13 +443,14 @@ function handleQuery() {
   border: 0;
   outline: 0;
   background: transparent;
-  color: #d5d9df;
+  color: #dfe4ea;
   font: inherit;
+  font-size: 11px;
   color-scheme: dark;
 }
 
 .filter-field input::placeholder {
-  color: #737d88;
+  color: #7e8a98;
 }
 
 .filter-field input::-webkit-calendar-picker-indicator {
@@ -495,22 +460,22 @@ function handleQuery() {
 
 .search-button {
   display: inline-flex;
-  flex: 0 0 27px;
+  flex: 0 0 26px;
   align-items: center;
   justify-content: center;
-  width: 27px;
-  height: 27px;
+  width: 26px;
+  height: 26px;
   padding: 0;
-  border: 1px solid #76552f;
+  border: 1px solid #3f7fbf;
   border-radius: 3px;
-  background: #3a2c1d;
-  color: #f0a64a;
+  background: #26405c;
+  color: #9fc6ec;
   cursor: pointer;
 }
 
 .search-button:hover {
-  border-color: #f0a64a;
-  background: #49361f;
+  border-color: #5b9ede;
+  background: #2c4a6b;
 }
 
 .browser-content {
@@ -518,71 +483,81 @@ function handleQuery() {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-color: #3a424c #15191e;
+  scrollbar-color: #526070 #2a313b;
   scrollbar-width: thin;
 }
 
 .browser-content::-webkit-scrollbar {
-  width: 5px;
+  width: 6px;
 }
 
 .browser-content::-webkit-scrollbar-thumb {
   border-radius: 3px;
-  background: #3a424c;
+  background: #526070;
+}
+
+.browser-content::-webkit-scrollbar-track {
+  background: #2a313b;
 }
 
 .list-summary {
-  min-height: 31px;
+  min-height: 26px;
   padding: 0 10px;
-  color: #8b949f;
-  font-size: 11px;
+  border-bottom: 1px solid #3d4753;
+  color: #98a3b0;
+  font-size: 10px;
 }
 
 .series-list,
 .history-list {
   display: grid;
-  gap: 7px;
-  padding: 0 8px 10px;
+  gap: 3px;
+  padding: 4px 6px 8px;
 }
 
 .series-card {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-width: 0;
-  gap: 9px;
-  padding: 7px;
-  border: 1px solid #2a3038;
-  border-radius: 4px;
-  background: #181c22;
+  min-height: 52px;
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: #343d49;
   color: inherit;
   text-align: left;
   cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
 }
 
 .series-card:hover,
 .history-card:hover {
-  border-color: #48515c;
-  background: #1d2229;
+  border-color: #5b6879;
+  background: #3e4856;
 }
 
 .series-card.is-active,
 .history-card.is-active {
-  border-color: #c88434;
-  background: #272219;
-  box-shadow: inset 2px 0 #f0a64a;
+  border-color: #3f7fbf;
+  background: #26405c;
+  box-shadow: inset 2px 0 #3f7fbf;
 }
 
 .series-thumbnail {
-  position: relative;
   display: flex;
-  flex: 0 0 66px;
+  flex: 0 0 44px;
   align-items: center;
   justify-content: center;
-  width: 66px;
-  height: 54px;
+  width: 44px;
+  height: 44px;
   overflow: hidden;
-  border: 1px solid #303741;
-  border-radius: 3px;
-  background: #090b0e;
+  border: 1px solid #3c4552;
+  border-radius: 2px;
+  background: #1b2027;
 }
 
 .series-thumbnail img {
@@ -594,28 +569,7 @@ function handleQuery() {
 }
 
 .thumbnail-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
   color: #66717d;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-}
-
-.series-number {
-  position: absolute;
-  bottom: 2px;
-  left: 3px;
-  min-width: 16px;
-  padding: 1px 4px;
-  border-radius: 2px;
-  background: rgb(17 20 24 / 88%);
-  color: #d5d9df;
-  font-size: 10px;
-  line-height: 14px;
-  text-align: center;
 }
 
 .series-info {
@@ -623,39 +577,46 @@ function handleQuery() {
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  gap: 7px;
+  gap: 3px;
+}
+
+.series-title-row {
+  justify-content: space-between;
+  gap: 4px;
 }
 
 .series-title {
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.series-title strong {
+  min-width: 0;
   overflow: hidden;
-  color: #d5d9df;
-  font-size: 12px;
+  color: #eef2f6;
+  font-size: 11px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.series-title > span,
+.series-modality {
+  flex: 0 0 auto;
+  padding: 0 3px;
+  border: 1px solid #46505d;
+  border-radius: 2px;
+  background: #2a313b;
+  color: #c4ccd6;
+  font-size: 9px;
+  line-height: 13px;
+}
+
 .series-detail,
 .history-count,
 .history-time {
-  color: #8b949f;
-  font-size: 10px;
+  color: #98a3b0;
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.series-card.is-active .series-title strong,
 .series-card.is-active .series-detail {
-  color: #f0a64a;
-}
-
-.series-detail {
-  justify-content: space-between;
-  gap: 5px;
+  color: #a9c8e8;
 }
 
 .history-card {
@@ -663,11 +624,11 @@ function handleQuery() {
   flex-direction: column;
   width: 100%;
   min-width: 0;
-  gap: 7px;
-  padding: 9px;
-  border: 1px solid #2a3038;
-  border-radius: 4px;
-  background: #181c22;
+  gap: 4px;
+  padding: 6px 7px;
+  border: 1px solid #46505d;
+  border-radius: 3px;
+  background: #343d49;
   color: inherit;
   text-align: left;
   cursor: pointer;
@@ -680,19 +641,21 @@ function handleQuery() {
 }
 
 .history-topline strong {
-  color: #d5d9df;
-  font-size: 12px;
+  color: #eef2f6;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
-.history-card.is-active .history-topline strong {
-  color: #f0a64a;
-}
-
 .current-badge {
-  border-color: #76552f;
-  background: #3a2c1d;
-  color: #f0a64a;
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: #2f7bd4;
+  color: #ffffff;
+  font-size: 9px;
+  line-height: 1;
 }
 
 .history-modality {
@@ -705,7 +668,8 @@ function handleQuery() {
 
 .history-description {
   overflow: hidden;
-  color: #b8c0c9;
+  color: #c4ccd6;
+  font-size: 11px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -718,33 +682,35 @@ function handleQuery() {
   gap: 8px;
   min-height: 120px;
   padding: 20px 10px;
-  color: #737d88;
+  color: #7e8a98;
+  font-size: 11px;
 }
 
 .browser-footer {
+  display: flex;
   flex: 0 0 auto;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 33px;
+  height: 20px;
   padding: 0 10px;
-  border-top: 1px solid #2a3038;
-  background: #181c22;
-  color: #8b949f;
-  font-size: 10px;
+  border-top: 1px solid #46505d;
+  background: #2a313b;
+  color: #7e8a98;
+  font-size: 9px;
 }
 
 .footer-status {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
 }
 
 .status-dot {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 50%;
-  background: #67c23a;
-  box-shadow: 0 0 5px rgb(103 194 58 / 35%);
+  background: #57ab5a;
 }
 
 .sr-only {

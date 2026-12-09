@@ -2,859 +2,1953 @@
   <div class="pacs-workspace" :class="{ 'tools-collapsed': toolsCollapsed }">
     <aside class="study-sidebar">
       <PacsStudyBrowser
-        :studies="studies" :current-study="currentStudy" :series-list="seriesList"
-        :current-study-uid="currentStudyUid" :current-series-uid="currentSeriesUid"
-        :thumbnails="thumbnails" :loading="browserLoading"
-        @select-study="openStudy" @select-series="selectSeries" @query="queryStudies"
+        :studies="studies"
+        :current-study="currentStudy"
+        :series-list="seriesList"
+        :current-study-uid="currentStudyUid"
+        :current-series-uid="currentSeriesUid"
+        :thumbnails="thumbnails"
+        :loading="browserLoading"
+        @select-study="openStudy"
+        @select-series="selectSeries"
+        @query="queryStudies"
       />
     </aside>
+
     <main class="viewer-column">
-      <header class="viewer-topbar">
-        <div class="brand-block"><span class="brand-mark"><bc-icon name="el-FirstAidKit" :size="18" /></span><div><strong>PACS 影像阅片</strong><span>诊断工作区</span></div></div>
-        <div class="patient-block"><strong>{{ currentStudy?.patientName || '未选择检查' }}</strong><span>{{ patientInfo }}</span></div>
-        <div class="topbar-series"><span class="series-dot" /><strong>{{ currentSeries?.modality || '影像' }}</strong><span>{{ totalSlices }} 幅</span><span v-if="currentSeries?.sliceThickness">层厚 {{ currentSeries.sliceThickness }} mm</span></div>
-        <div class="topbar-actions">
-          <el-button size="small" :loading="importingDicom" :disabled="!canIngest || !currentStudyUid" title="导入 DICOM 批注对象，最大 32MB" @click="dicomImportInputRef?.click()"><bc-icon name="el-Upload" :size="14" />导入</el-button>
-          <el-dropdown :disabled="!canWrite || exportingDicom" @command="exportDicom">
-            <el-button size="small" type="primary" :loading="exportingDicom" :disabled="!canWrite"><bc-icon name="el-Download" :size="14" />导出 DICOM</el-button>
-            <template #dropdown><el-dropdown-menu><el-dropdown-item command="gsps:study">GSPS · 整个检查</el-dropdown-item><el-dropdown-item command="gsps:instance">GSPS · 指定实例</el-dropdown-item><el-dropdown-item command="sr:study">SR · 整个检查</el-dropdown-item><el-dropdown-item command="sr:instance">SR · 指定实例</el-dropdown-item></el-dropdown-menu></template>
+      <section ref="viewportAreaRef" class="viewport-area" aria-label="影像视口">
+        <div class="floating-tools" aria-label="阅片操作">
+          <button
+            type="button"
+            class="float-button"
+            title="导入 DICOM 批注对象，最大 32MB"
+            aria-label="导入 DICOM 批注对象"
+            :disabled="!canIngest || !currentStudyUid || importingDicom"
+            @click="dicomImportInputRef?.click()"
+          >
+            <PacsIcon name="upload" :size="16" />
+          </button>
+          <el-dropdown trigger="click" :disabled="!canWrite || exportingDicom" @command="exportDicom">
+            <button
+              type="button"
+              class="float-button"
+              title="导出 DICOM 批注对象"
+              aria-label="导出 DICOM 批注对象"
+              :disabled="!canWrite || exportingDicom"
+            >
+              <PacsIcon name="download" :size="16" />
+            </button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="gsps:study">GSPS · 整个检查</el-dropdown-item>
+                <el-dropdown-item command="gsps:instance">GSPS · 指定实例</el-dropdown-item>
+                <el-dropdown-item command="sr:study">SR · 整个检查</el-dropdown-item>
+                <el-dropdown-item command="sr:instance">SR · 指定实例</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
           </el-dropdown>
+          <button type="button" class="float-button" title="打开检查报告" aria-label="打开检查报告" @click="handleToolAction('report')">
+            <PacsIcon name="report" :size="16" />
+          </button>
+          <button type="button" class="float-button" title="保存批注" aria-label="保存批注" :disabled="saving" @click="handleToolAction('save')">
+            <PacsIcon name="save" :size="16" />
+          </button>
+          <span class="float-divider" />
+          <button type="button" class="float-button" title="退出阅片" aria-label="退出阅片" @click="exitViewer">
+            <PacsIcon name="exit" :size="16" />
+          </button>
           <input ref="dicomImportInputRef" class="dicom-file-input" type="file" accept=".dcm,.dicom,application/dicom" @change="onDicomFileChange" />
-          <el-button size="small" title="返回工作台" @click="exitViewer"><bc-icon name="el-Back" :size="14" />退出</el-button>
         </div>
-      </header>
-      <div v-if="modeNotice" class="mode-notice"><bc-icon name="el-Warning" :size="14" /><span>{{ modeNotice }}</span></div>
-      <section class="viewport-area" aria-label="影像视口">
+
+        <div v-if="modeNotice" class="mode-notice">
+          <span>{{ modeNotice }}</span>
+        </div>
+
         <div v-if="imageIds.length" class="viewport-grid" :style="{ '--columns': effectiveColumns, '--rows': effectiveRows }">
-          <div v-for="slot in viewportSlots" :key="slot.id" class="viewport-slot" :class="{ active: activeViewportId === slot.id }" @pointerdown.capture="selectViewport(slot.id)">
+          <div
+            v-for="slot in viewportSlots"
+            :key="slot.id"
+            class="viewport-slot"
+            :class="{ active: activeViewportId === slot.id }"
+            @pointerdown.capture="selectViewport(slot.id)"
+          >
             <div :ref="(element) => registerViewportElement(slot.id, element as Element | null)" class="viewport-canvas" />
-            <div class="viewport-heading"><span class="orientation-letter">{{ orientationLetters[slot.orientation] }}</span><strong>{{ slotLabel(slot) }}</strong><span>{{ viewerMode.toUpperCase() }}</span></div>
-            <div class="viewport-overlay top-left"><span>{{ currentStudy?.patientName || '-' }}</span><span>{{ currentStudy?.patientId || '-' }}</span></div>
-            <div class="viewport-overlay top-right"><span>{{ currentSeries?.modality || '--' }} / {{ currentSeries?.seriesNumber ?? '--' }}</span><span>{{ formatStudyDate(currentStudy?.studyDate) }}</span></div>
-            <div class="viewport-overlay bottom-left"><strong>{{ activeViewportId === slot.id ? activeSliceReadout : '-- / --' }}</strong><span>层厚 {{ currentSeries?.sliceThickness ?? '--' }} mm</span><span>{{ windowLabel }}</span></div>
-            <div class="viewport-overlay bottom-right"><span>缩放 {{ activeViewportId === slot.id ? zoomPercent : '--' }}%</span><span v-if="invert">反色</span><span v-if="mirror">镜像</span></div>
-            <div v-if="activeViewportId === slot.id" class="active-indicator" />
+            <div class="vp-corner vp-top-left">
+              <span>图像: {{ activeViewportId === slot.id ? activeSliceReadout : "-- / --" }}</span>
+              <span>序列: {{ currentSeries?.seriesNumber ?? "--" }}</span>
+            </div>
+            <div class="vp-axis vp-axis-top">{{ orientationLetters[slot.orientation] }}</div>
+            <div class="vp-axis vp-axis-left">R</div>
+            <div class="vp-axis vp-axis-right">L</div>
+            <div class="vp-corner vp-bottom-left">
+              <span>{{ currentStudy?.patientName || "-" }}</span>
+              <span>{{ windowLabel }}</span>
+            </div>
+            <div class="vp-corner vp-bottom-right">
+              <span>层厚 {{ currentSeries?.sliceThickness ?? "--" }} mm</span>
+              <span>缩放 {{ activeViewportId === slot.id ? zoomPercent : "--" }}%</span>
+              <span>{{ slotLabel(slot) }}</span>
+            </div>
+            <div v-if="activeViewportId === slot.id" class="active-frame" />
           </div>
         </div>
-        <div v-if="!imageIds.length" v-loading="loading" class="viewer-empty"><bc-icon name="el-Picture" :size="36" /><strong>{{ loading ? '正在加载影像' : '暂无影像' }}</strong><span>请选择检查中的序列开始阅片</span></div>
+        <div v-if="!imageIds.length" v-loading="loading" class="viewer-empty">
+          <PacsIcon name="series" :size="34" />
+          <strong>{{ loading ? "正在加载影像" : "暂无影像" }}</strong>
+          <span>请选择检查中的序列开始阅片</span>
+        </div>
       </section>
-      <footer class="statusbar">
-        <div><span class="status-dot" :class="{ busy: loading || switchingMode || volumeBuilding }" /><span>{{ statusText }}</span><i /><span>序列 {{ currentSeries?.seriesNumber ?? '--' }}</span><span>{{ totalSlices }} / {{ currentStudy?.numberOfInstances ?? totalSlices }} 图像</span></div>
-        <div class="mouse-hints"><span>左键操作</span><span>右键调窗</span><span>中键平移</span><span>滚轮翻片</span></div>
-        <div><span>工具：{{ activeToolLabel }}</span><span>批注 {{ annotationCount }}</span><span>DICOM {{ dicomAnnotationObjects.length }}</span></div>
-      </footer>
     </main>
+
     <aside class="tool-sidebar">
       <PacsToolPanel
-        :mode="viewerMode" :layout="layout" :mpr-orientation="mprOrientation" :active-tool="activeTool"
-        :window-presets="windowPresets" :current-window-index="currentWindowIndex" :can-write="canWrite"
-        :volume-available="!volumeModesUnavailableReason && !volumeBuilding" :busy="loading || switchingMode || volumeBuilding || saving" :saving="saving"
-        :exporting-dicom="exportingDicom" :importing-dicom="importingDicom" :dicom-object-count="dicomAnnotationObjects.length"
-        :cine-playing="cinePlaying" :cine-fps="cineFps" :cine-loop="cineLoop" :invert="invert" :mirror="mirror"
-        :annotations-visible="annotationsVisible" :scale-visible="scaleVisible" :collapsed="toolsCollapsed"
-        @mode-change="switchViewerMode" @layout-change="changeLayout" @orientation-change="changeMprOrientation"
-        @window-change="applyWindow" @tool-change="setActiveTool" @action="handleToolAction"
-        @cine-fps-change="changeCineFps" @cine-loop-change="changeCineLoop" @collapse-change="toolsCollapsed = $event"
+        :mode="viewerMode"
+        :layout="layout"
+        :mpr-orientation="mprOrientation"
+        :active-tool="activeTool"
+        :window-presets="windowPresets"
+        :current-window-index="currentWindowIndex"
+        :can-write="canWrite"
+        :volume-available="!volumeModesUnavailableReason && !volumeBuilding"
+        :busy="loading || switchingMode || volumeBuilding || saving"
+        :saving="saving"
+        :exporting-dicom="exportingDicom"
+        :importing-dicom="importingDicom"
+        :dicom-object-count="dicomAnnotationObjects.length"
+        :cine-playing="cinePlaying"
+        :cine-fps="cineFps"
+        :cine-loop="cineLoop"
+        :invert="invert"
+        :mirror="mirror"
+        :annotations-visible="annotationsVisible"
+        :scale-visible="scaleVisible"
+        :collapsed="toolsCollapsed"
+        @mode-change="switchViewerMode"
+        @layout-change="changeLayout"
+        @orientation-change="changeMprOrientation"
+        @window-change="applyWindow"
+        @tool-change="setActiveTool"
+        @action="handleToolAction"
+        @cine-fps-change="changeCineFps"
+        @cine-loop-change="changeCineLoop"
+        @collapse-change="toolsCollapsed = $event"
       />
     </aside>
+
+    <footer
+      class="statusbar"
+      :title="`${patientInfo} · ${totalSlices} / ${currentStudy?.numberOfInstances ?? totalSlices} 图像 · 工具 ${activeToolLabel} · 批注 ${annotationCount} · DICOM ${dicomAnnotationObjects.length}`"
+    >
+      <span class="status-dot" :class="{ busy: loading || switchingMode || volumeBuilding }" />
+      <span class="status-text">{{ statusText }}</span>
+      <span class="status-trail">{{ activeToolLabel }}</span>
+    </footer>
+
     <el-drawer v-model="showReport" title="检查报告" :size="500" direction="rtl" :z-index="2200" destroy-on-close>
-      <PacsReportPanel v-if="showReport && reportStudyUid" :key="reportStudyUid" :study-uid="reportStudyUid" :can-manage="canManageReport" :current-user-id="currentUserId" :current-user-role="userRole" />
+      <PacsReportPanel
+        v-if="showReport && reportStudyUid"
+        :key="reportStudyUid"
+        :study-uid="reportStudyUid"
+        :can-manage="canManageReport"
+        :current-user-id="currentUserId"
+        :current-user-role="userRole"
+      />
     </el-drawer>
   </div>
 </template>
 
 <script lang="ts">
-let pacsViewerInstanceGeneration = 0
+let pacsViewerInstanceGeneration = 0;
 </script>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { HsMessage, HsMessageBox, Utils } from 'hs-admin-ui'
-import { init as coreInit, RenderingEngine, Enums as csEnums, Types as csTypes, metaData, volumeLoader, getRenderingCapabilities, eventTarget as csEventTarget } from '@cornerstonejs/core'
-import { init as toolsInit, addTool, ToolGroupManager, Enums as csToolsEnums, annotation, WindowLevelTool, PanTool, ZoomTool, StackScrollTool, VolumeRotateTool, LengthTool, AngleTool, EllipticalROITool, RectangleROITool, ArrowAnnotateTool, BidirectionalTool, CobbAngleTool, CircleROITool, CrosshairsTool, ProbeTool, ScaleOverlayTool } from '@cornerstonejs/tools'
-import dicomImageLoader from '@cornerstonejs/dicom-image-loader'
-import { usePacsStore, buildImageId, type DicomAnnotationFormat, type DicomAnnotationObject, type PacsSeries, type PacsStudy } from '@/stores/pacs'
-import PacsReportPanel from './components/PacsReportPanel.vue'
-import PacsStudyBrowser from './components/PacsStudyBrowser.vue'
-import PacsToolPanel from './components/PacsToolPanel.vue'
-import { CT_WINDOW_PRESETS, MPR_ORIENTATION_LABELS, formatStudyDate, getMprOrientations, getViewportCount, getViewportLayout, type MprOrientation, type ViewerLayout, type ViewerMode } from './pacsViewer'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { useRouter } from "vue-router";
+import { HsMessage, HsMessageBox, Utils } from "hs-admin-ui";
+import {
+  init as coreInit,
+  RenderingEngine,
+  Enums as csEnums,
+  Types as csTypes,
+  metaData,
+  volumeLoader,
+  getRenderingCapabilities,
+  eventTarget as csEventTarget
+} from "@cornerstonejs/core";
+import {
+  init as toolsInit,
+  addTool,
+  ToolGroupManager,
+  Enums as csToolsEnums,
+  annotation,
+  WindowLevelTool,
+  PanTool,
+  ZoomTool,
+  StackScrollTool,
+  VolumeRotateTool,
+  LengthTool,
+  AngleTool,
+  EllipticalROITool,
+  RectangleROITool,
+  ArrowAnnotateTool,
+  BidirectionalTool,
+  CobbAngleTool,
+  CircleROITool,
+  CrosshairsTool,
+  ProbeTool,
+  ScaleOverlayTool
+} from "@cornerstonejs/tools";
+import dicomImageLoader from "@cornerstonejs/dicom-image-loader";
+import { usePacsStore, buildImageId, type DicomAnnotationFormat, type DicomAnnotationObject, type PacsSeries, type PacsStudy } from "@/stores/pacs";
+import PacsReportPanel from "./components/PacsReportPanel.vue";
+import PacsStudyBrowser from "./components/PacsStudyBrowser.vue";
+import PacsToolPanel from "./components/PacsToolPanel.vue";
+import {
+  CT_WINDOW_PRESETS,
+  MPR_ORIENTATION_LABELS,
+  getMprOrientations,
+  getViewportCount,
+  getViewportLayout,
+  type MprOrientation,
+  type ViewerLayout,
+  type ViewerMode
+} from "./pacsViewer";
+import PacsIcon from "./icons/PacsIcon.vue";
 
-type PacsViewport = csTypes.IStackViewport | csTypes.IBaseVolumeViewport
-type PacsVolume = csTypes.IImageVolume
-type ToolPanelAction = 'reset' | 'rotate' | 'invert' | 'mirror' | 'capture' | 'copy' | 'save' | 'reload' | 'clear' | 'delete' | 'fit-window' | 'fit-image' | 'annotations' | 'scale' | 'report' | 'exit' | 'toggle-cine' | 'first-frame' | 'previous-frame' | 'next-frame' | 'last-frame'
-interface ViewportSlot { id: string; orientation: MprOrientation }
-interface WindowPreset { label: string; center: number; width: number }
+type PacsViewport = csTypes.IStackViewport | csTypes.IBaseVolumeViewport;
+type PacsVolume = csTypes.IImageVolume;
+type ToolPanelAction =
+  | "reset"
+  | "rotate"
+  | "invert"
+  | "mirror"
+  | "capture"
+  | "copy"
+  | "save"
+  | "reload"
+  | "clear"
+  | "delete"
+  | "fit-window"
+  | "fit-image"
+  | "annotations"
+  | "scale"
+  | "report"
+  | "exit"
+  | "toggle-cine"
+  | "first-frame"
+  | "previous-frame"
+  | "next-frame"
+  | "last-frame";
+interface ViewportSlot {
+  id: string;
+  orientation: MprOrientation;
+}
+interface WindowPreset {
+  label: string;
+  center: number;
+  width: number;
+}
 
-const router = useRouter()
-const pacsStore = usePacsStore()
-const RENDERING_ENGINE_ID = 'pacsEngine'
-const VIEWPORT_ID_PREFIX = 'pacsViewport'
-const TOOL_GROUP_ID = 'pacsToolGroup'
-const ALL_TOOLS = [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, VolumeRotateTool, LengthTool, AngleTool, EllipticalROITool, RectangleROITool, ArrowAnnotateTool, BidirectionalTool, CobbAngleTool, CircleROITool, CrosshairsTool, ProbeTool, ScaleOverlayTool]
-const ANNOTATION_TOOLS = [LengthTool, AngleTool, EllipticalROITool, RectangleROITool, ArrowAnnotateTool, BidirectionalTool, CobbAngleTool, CircleROITool]
-const ANNOTATION_TOOL_NAMES = new Set(ANNOTATION_TOOLS.map((tool) => tool.toolName))
-const ANNOTATION_CHANGE_EVENTS = [csToolsEnums.Events.ANNOTATION_ADDED, csToolsEnums.Events.ANNOTATION_COMPLETED, csToolsEnums.Events.ANNOTATION_MODIFIED, csToolsEnums.Events.ANNOTATION_REMOVED]
-const mprOrientationMap: Record<MprOrientation, csEnums.OrientationAxis> = { axial: csEnums.OrientationAxis.AXIAL, coronal: csEnums.OrientationAxis.CORONAL, sagittal: csEnums.OrientationAxis.SAGITTAL }
-const orientationLetters: Record<MprOrientation, string> = { axial: 'A', coronal: 'H', sagittal: 'S' }
-const viewerInstanceId = ++pacsViewerInstanceGeneration
-const studies = ref<PacsStudy[]>([])
-const currentStudy = ref<PacsStudy | null>(null)
-const seriesList = ref<PacsSeries[]>([])
-const thumbnails = ref<Record<string, string>>({})
-const currentStudyUid = ref('')
-const currentSeriesUid = ref('')
-const reportStudyUid = ref('')
-const patientInfo = ref('')
-const browserLoading = ref(false)
-const loading = ref(true)
-const saving = ref(false)
-const statusText = ref('初始化中...')
-const currentSlice = ref(1)
-const activeSliceCount = ref(0)
-const totalSlices = ref(0)
-const annotationCount = ref(0)
-const zoomPercent = ref(100)
-const activeViewportId = ref('')
-const viewerMode = ref<ViewerMode>('stack')
-const switchingMode = ref(false)
-const mprOrientation = ref<MprOrientation>('axial')
-const layout = ref<ViewerLayout>('1x1')
-const toolsCollapsed = ref(false)
-const windowPresets = ref<WindowPreset[]>([])
-const currentWindowIndex = ref('0')
-const activeTool = ref(WindowLevelTool.toolName)
-const invert = ref(false)
-const mirror = ref(false)
-const annotationsVisible = ref(true)
-const scaleVisible = ref(true)
-const showReport = ref(false)
-const volumeCapabilitySupported = ref(false)
-const volumeCapabilityReason = ref('')
-const volumeFailureReason = ref('')
-const volumeBuilding = ref(false)
-const cinePlaying = ref(false)
-const cineLoop = ref(true)
-const cineFps = ref(15)
-const dicomAnnotationObjects = ref<DicomAnnotationObject[]>([])
-const dicomExportSopUid = ref('')
-const exportingDicom = ref(false)
-const importingDicom = ref(false)
-const dicomImportInputRef = ref<HTMLInputElement>()
-const userRole = ref('')
-const currentUserId = ref<number | string | null>(null)
-const canWrite = computed(() => ['admin', 'radiologist', 'technologist'].includes(userRole.value))
-const canIngest = computed(() => ['admin', 'technologist'].includes(userRole.value))
-const canManageReport = computed(() => ['admin', 'radiologist'].includes(userRole.value))
-const availableTools = computed(() => canWrite.value ? ALL_TOOLS : [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, VolumeRotateTool, CrosshairsTool, ScaleOverlayTool])
-const currentSeries = computed(() => seriesList.value.find((series) => series.seriesInstanceUid === currentSeriesUid.value))
+const router = useRouter();
+const pacsStore = usePacsStore();
+const RENDERING_ENGINE_ID = "pacsEngine";
+const VIEWPORT_ID_PREFIX = "pacsViewport";
+const TOOL_GROUP_ID = "pacsToolGroup";
+const ALL_TOOLS = [
+  WindowLevelTool,
+  PanTool,
+  ZoomTool,
+  StackScrollTool,
+  VolumeRotateTool,
+  LengthTool,
+  AngleTool,
+  EllipticalROITool,
+  RectangleROITool,
+  ArrowAnnotateTool,
+  BidirectionalTool,
+  CobbAngleTool,
+  CircleROITool,
+  CrosshairsTool,
+  ProbeTool,
+  ScaleOverlayTool
+];
+const ANNOTATION_TOOLS = [
+  LengthTool,
+  AngleTool,
+  EllipticalROITool,
+  RectangleROITool,
+  ArrowAnnotateTool,
+  BidirectionalTool,
+  CobbAngleTool,
+  CircleROITool
+];
+const ANNOTATION_TOOL_NAMES = new Set(ANNOTATION_TOOLS.map((tool) => tool.toolName));
+const ANNOTATION_CHANGE_EVENTS = [
+  csToolsEnums.Events.ANNOTATION_ADDED,
+  csToolsEnums.Events.ANNOTATION_COMPLETED,
+  csToolsEnums.Events.ANNOTATION_MODIFIED,
+  csToolsEnums.Events.ANNOTATION_REMOVED
+];
+const mprOrientationMap: Record<MprOrientation, csEnums.OrientationAxis> = {
+  axial: csEnums.OrientationAxis.AXIAL,
+  coronal: csEnums.OrientationAxis.CORONAL,
+  sagittal: csEnums.OrientationAxis.SAGITTAL
+};
+const orientationLetters: Record<MprOrientation, string> = { axial: "A", coronal: "H", sagittal: "S" };
+const viewerInstanceId = ++pacsViewerInstanceGeneration;
+const studies = ref<PacsStudy[]>([]);
+const currentStudy = ref<PacsStudy | null>(null);
+const seriesList = ref<PacsSeries[]>([]);
+const thumbnails = ref<Record<string, string>>({});
+const currentStudyUid = ref("");
+const currentSeriesUid = ref("");
+const reportStudyUid = ref("");
+const patientInfo = ref("");
+const browserLoading = ref(false);
+const loading = ref(true);
+const saving = ref(false);
+const statusText = ref("初始化中...");
+const currentSlice = ref(1);
+const activeSliceCount = ref(0);
+const totalSlices = ref(0);
+const annotationCount = ref(0);
+const zoomPercent = ref(100);
+const activeViewportId = ref("");
+const viewerMode = ref<ViewerMode>("stack");
+const switchingMode = ref(false);
+const mprOrientation = ref<MprOrientation>("axial");
+const layout = ref<ViewerLayout>("1x1");
+const toolsCollapsed = ref(false);
+const windowPresets = ref<WindowPreset[]>([]);
+const currentWindowIndex = ref("0");
+const activeTool = ref(WindowLevelTool.toolName);
+const invert = ref(false);
+const mirror = ref(false);
+const annotationsVisible = ref(true);
+const scaleVisible = ref(true);
+const showReport = ref(false);
+const volumeCapabilitySupported = ref(false);
+const volumeCapabilityReason = ref("");
+const volumeFailureReason = ref("");
+const volumeBuilding = ref(false);
+const volumeStreaming = ref(false);
+const volumeLoadProgress = ref(0);
+const cinePlaying = ref(false);
+const cineLoop = ref(true);
+const cineFps = ref(15);
+const dicomAnnotationObjects = ref<DicomAnnotationObject[]>([]);
+const dicomExportSopUid = ref("");
+const exportingDicom = ref(false);
+const importingDicom = ref(false);
+const dicomImportInputRef = ref<HTMLInputElement>();
+const userRole = ref("");
+const currentUserId = ref<number | string | null>(null);
+const canWrite = computed(() => ["admin", "radiologist", "technologist"].includes(userRole.value));
+const canIngest = computed(() => ["admin", "technologist"].includes(userRole.value));
+const canManageReport = computed(() => ["admin", "radiologist"].includes(userRole.value));
+const availableTools = computed(() =>
+  canWrite.value ? ALL_TOOLS : [WindowLevelTool, PanTool, ZoomTool, StackScrollTool, VolumeRotateTool, CrosshairsTool, ScaleOverlayTool]
+);
+const currentSeries = computed(() => seriesList.value.find((series) => series.seriesInstanceUid === currentSeriesUid.value));
 const volumeModesUnavailableReason = computed(() => {
-  if (!volumeCapabilitySupported.value) return volumeCapabilityReason.value || '当前环境不支持体积渲染'
-  if (!totalSlices.value) return '当前检查无可用序列'
-  if (totalSlices.value < 2) return '当前序列不足 2 幅，MPR/3D 已禁用'
-  return volumeFailureReason.value
-})
-const modeNotice = computed(() => volumeModesUnavailableReason.value)
-const effectiveLayout = computed<ViewerLayout>(() => viewerMode.value === 'mpr' ? layout.value : '1x1')
-const effectiveColumns = computed(() => getViewportLayout(effectiveLayout.value).columns)
-const effectiveRows = computed(() => getViewportLayout(effectiveLayout.value).rows)
+  if (!volumeCapabilitySupported.value) return volumeCapabilityReason.value || "当前环境不支持体积渲染";
+  if (!totalSlices.value) return "当前检查无可用序列";
+  if (totalSlices.value < 2) return "当前序列不足 2 幅，MPR/3D 已禁用";
+  return volumeFailureReason.value;
+});
+const modeNotice = computed(() => {
+  if (volumeModesUnavailableReason.value) return volumeModesUnavailableReason.value;
+  if (volumeStreaming.value) return `正在加载体积数据 ${volumeLoadProgress.value}%，完成后自动刷新视图`;
+  return "";
+});
+const effectiveLayout = computed<ViewerLayout>(() => (viewerMode.value === "mpr" ? layout.value : "1x1"));
+const effectiveColumns = computed(() => getViewportLayout(effectiveLayout.value).columns);
+const effectiveRows = computed(() => getViewportLayout(effectiveLayout.value).rows);
 const viewportSlots = computed<ViewportSlot[]>(() => {
-  const orientations = getMprOrientations(effectiveLayout.value, mprOrientation.value)
-  return Array.from({ length: getViewportCount(viewerMode.value, effectiveLayout.value) }, (_, index) => ({ id: `${VIEWPORT_ID_PREFIX}${index}`, orientation: orientations[index] || 'axial' }))
-})
+  const orientations = getMprOrientations(effectiveLayout.value, mprOrientation.value);
+  return Array.from({ length: getViewportCount(viewerMode.value, effectiveLayout.value) }, (_, index) => ({
+    id: `${VIEWPORT_ID_PREFIX}${index}`,
+    orientation: orientations[index] || "axial"
+  }));
+});
 const windowLabel = computed(() => {
-  const preset = windowPresets.value[Number(currentWindowIndex.value)]
-  return preset ? `WW ${preset.width} / WL ${preset.center}` : 'WW -- / WL --'
-})
-const activeSliceReadout = computed(() => viewerMode.value === '3d' ? '-- / --' : `${currentSlice.value} / ${activeSliceCount.value}`)
+  const preset = windowPresets.value[Number(currentWindowIndex.value)];
+  return preset ? `WW ${preset.width} / WL ${preset.center}` : "WW -- / WL --";
+});
+const activeSliceReadout = computed(() => (viewerMode.value === "3d" ? "-- / --" : `${currentSlice.value} / ${activeSliceCount.value}`));
 const activeToolLabel = computed(() => {
-  const labels: Record<string, string> = { [WindowLevelTool.toolName]: '窗宽窗位', [PanTool.toolName]: '平移', [ZoomTool.toolName]: '缩放', [LengthTool.toolName]: '长度', [AngleTool.toolName]: '角度', [EllipticalROITool.toolName]: '椭圆 ROI', [RectangleROITool.toolName]: '矩形 ROI', [ArrowAnnotateTool.toolName]: '箭头标注', [BidirectionalTool.toolName]: '双向径线', [CobbAngleTool.toolName]: 'Cobb 角', [CircleROITool.toolName]: '圆形 ROI', [CrosshairsTool.toolName]: '十字定位', [ProbeTool.toolName]: 'CT 值', [VolumeRotateTool.toolName]: '3D 旋转', [ScaleOverlayTool.toolName]: '标尺' }
-  return labels[activeTool.value] || activeTool.value
-})
-const dicomInstanceOptions = computed(() => seriesList.value.flatMap((series) => (series.instances || []).map((instance) => ({ sopInstanceUid: instance.sopInstanceUid, label: `序列 ${series.seriesNumber ?? '-'} · #${instance.instanceNumber || '-'}` }))))
-const viewportElements = new Map<string, HTMLDivElement>()
-const viewportMap = new Map<string, PacsViewport>()
-let viewports: PacsViewport[] = []
-let renderingEngine: RenderingEngine | null = null
-let toolGroup: ReturnType<typeof ToolGroupManager.createToolGroup> | null = null
-let imageIds: string[] = []
-let imageIdToSop: Record<string, string> = {}
-let volume: PacsVolume | null = null
-let volumeBuildPromise: Promise<PacsVolume | null> | null = null
-let volumeGeneration = 0
-let cineTimer: number | null = null
-let cineFrameBusy = false
-let cineGeneration = 0
-let viewportGeneration = 0
-let currentActivationToken = 0
-let seriesGeneration = 0
-let studyRequestGeneration = 0
-let studyListRequestGeneration = 0
-let annotationRequestGeneration = 0
-let dicomObjectsRequestGeneration = 0
-let annotationsDirty = false
-let annotationMutationGeneration = 0
-let suppressAnnotationEvents = false
-let csReady = false
-let unmounted = false
-let previousBodyOverflow = ''
+  const labels: Record<string, string> = {
+    [WindowLevelTool.toolName]: "窗宽窗位",
+    [PanTool.toolName]: "平移",
+    [ZoomTool.toolName]: "缩放",
+    [LengthTool.toolName]: "长度",
+    [AngleTool.toolName]: "角度",
+    [EllipticalROITool.toolName]: "椭圆 ROI",
+    [RectangleROITool.toolName]: "矩形 ROI",
+    [ArrowAnnotateTool.toolName]: "箭头标注",
+    [BidirectionalTool.toolName]: "双向径线",
+    [CobbAngleTool.toolName]: "Cobb 角",
+    [CircleROITool.toolName]: "圆形 ROI",
+    [CrosshairsTool.toolName]: "十字定位",
+    [ProbeTool.toolName]: "CT 值",
+    [VolumeRotateTool.toolName]: "3D 旋转",
+    [ScaleOverlayTool.toolName]: "标尺"
+  };
+  return labels[activeTool.value] || activeTool.value;
+});
+const dicomInstanceOptions = computed(() =>
+  seriesList.value.flatMap((series) =>
+    (series.instances || []).map((instance) => ({
+      sopInstanceUid: instance.sopInstanceUid,
+      label: `序列 ${series.seriesNumber ?? "-"} · #${instance.instanceNumber || "-"}`
+    }))
+  )
+);
+const viewportElements = new Map<string, HTMLDivElement>();
+const viewportMap = new Map<string, PacsViewport>();
+let viewports: PacsViewport[] = [];
+let renderingEngine: RenderingEngine | null = null;
+let toolGroup: ReturnType<typeof ToolGroupManager.createToolGroup> | null = null;
+let imageIds: string[] = [];
+let imageIdToSop: Record<string, string> = {};
+let volume: PacsVolume | null = null;
+let volumeBuildPromise: Promise<PacsVolume | null> | null = null;
+let volumeGeneration = 0;
+let cineTimer: number | null = null;
+let cineFrameBusy = false;
+let cineGeneration = 0;
+let viewportGeneration = 0;
+let currentActivationToken = 0;
+let seriesGeneration = 0;
+let studyRequestGeneration = 0;
+let studyListRequestGeneration = 0;
+let annotationRequestGeneration = 0;
+let dicomObjectsRequestGeneration = 0;
+let annotationsDirty = false;
+let annotationMutationGeneration = 0;
+let suppressAnnotationEvents = false;
+let csReady = false;
+let unmounted = false;
+let previousBodyOverflow = "";
 
 function registerViewportElement(id: string, element: Element | null) {
-  if (element instanceof HTMLDivElement) viewportElements.set(id, element)
-  else viewportElements.delete(id)
+  if (element instanceof HTMLDivElement) viewportElements.set(id, element);
+  else viewportElements.delete(id);
 }
 function slotLabel(slot: ViewportSlot) {
-  if (viewerMode.value === 'mpr') return MPR_ORIENTATION_LABELS[slot.orientation]
-  if (viewerMode.value === '3d') return '三维重建 [3D]'
-  if (viewerMode.value === 'cine') return '电影回放 [CINE]'
-  return '原始序列 [STACK]'
+  if (viewerMode.value === "mpr") return MPR_ORIENTATION_LABELS[slot.orientation];
+  if (viewerMode.value === "3d") return "三维重建 [3D]";
+  if (viewerMode.value === "cine") return "电影回放 [CINE]";
+  return "原始序列 [STACK]";
 }
 async function ensureInit() {
-  if (csReady) return
-  await coreInit()
-  await toolsInit()
-  dicomImageLoader.init({ maxWebWorkers: 1, useLegacyMetadataProvider: true })
-  dicomImageLoader.internal.setOptions({ beforeSend: async (): Promise<Record<string, string>> => {
-    const userInfo = await Utils.systemStore.get('userInfo')
-    const token = userInfo?.access_token
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  } })
-  ALL_TOOLS.forEach((tool) => addTool(tool))
-  csReady = true
+  if (csReady) return;
+  await coreInit();
+  await toolsInit();
+  dicomImageLoader.init({ maxWebWorkers: 1, useLegacyMetadataProvider: true });
+  dicomImageLoader.internal.setOptions({
+    beforeSend: async (): Promise<Record<string, string>> => {
+      const userInfo = await Utils.systemStore.get("userInfo");
+      const token = userInfo?.access_token;
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    }
+  });
+  ALL_TOOLS.forEach((tool) => addTool(tool));
+  csReady = true;
 }
 function probeVolumeCapabilities() {
   try {
-    const capabilities = getRenderingCapabilities()
-    const hasLinear = capabilities.norm16Linear || capabilities.floatLinear || capabilities.halfFloatLinear
-    if (!capabilities.webgl) volumeCapabilityReason.value = '当前环境不支持 WebGL，MPR/3D 已禁用'
-    else if (!hasLinear) volumeCapabilityReason.value = '当前 GPU 缺少体积渲染所需线性纹理格式，MPR/3D 已禁用'
-    else { volumeCapabilitySupported.value = true; volumeCapabilityReason.value = '' }
-  } catch (error: any) { volumeCapabilityReason.value = `体积渲染能力检测失败：${error?.message || error}` }
+    const capabilities = getRenderingCapabilities();
+    const hasLinear = capabilities.norm16Linear || capabilities.floatLinear || capabilities.halfFloatLinear;
+    if (!capabilities.webgl) volumeCapabilityReason.value = "当前环境不支持 WebGL，MPR/3D 已禁用";
+    else if (!hasLinear) volumeCapabilityReason.value = "当前 GPU 缺少体积渲染所需线性纹理格式，MPR/3D 已禁用";
+    else {
+      volumeCapabilitySupported.value = true;
+      volumeCapabilityReason.value = "";
+    }
+  } catch (error: any) {
+    volumeCapabilityReason.value = `体积渲染能力检测失败：${error?.message || error}`;
+  }
 }
 function getViewportType(mode: ViewerMode) {
-  if (mode === 'mpr') return csEnums.ViewportType.ORTHOGRAPHIC
-  if (mode === '3d') return csEnums.ViewportType.VOLUME_3D
-  return csEnums.ViewportType.STACK
+  if (mode === "mpr") return csEnums.ViewportType.ORTHOGRAPHIC;
+  if (mode === "3d") return csEnums.ViewportType.VOLUME_3D;
+  return csEnums.ViewportType.STACK;
 }
-function getActiveViewport() { return viewportMap.get(activeViewportId.value) || viewports[0] || null }
+function getActiveViewport() {
+  return viewportMap.get(activeViewportId.value) || viewports[0] || null;
+}
 function selectViewport(id: string) {
-  activeViewportId.value = id
-  const viewport = getActiveViewport()
+  activeViewportId.value = id;
+  const viewport = getActiveViewport();
   if (viewport) {
-    currentSlice.value = viewerMode.value === 'stack' || viewerMode.value === 'cine'
-      ? (viewport as csTypes.IStackViewport).getCurrentImageIdIndex() + 1
-      : viewerMode.value === 'mpr' ? (viewport as csTypes.IVolumeViewport).getSliceIndex() + 1 : 0
+    currentSlice.value =
+      viewerMode.value === "stack" || viewerMode.value === "cine"
+        ? (viewport as csTypes.IStackViewport).getCurrentImageIdIndex() + 1
+        : viewerMode.value === "mpr"
+          ? (viewport as csTypes.IVolumeViewport).getSliceIndex() + 1
+          : 0;
   }
-  updateViewportReadout()
+  updateViewportReadout();
 }
 function updateViewportReadout() {
-  const viewport = getActiveViewport()
-  if (!viewport) { activeSliceCount.value = 0; return }
-  zoomPercent.value = Math.round((viewport.getCamera()?.scale || 1) * 100)
-  activeSliceCount.value = viewerMode.value === '3d' ? 0 : viewport.getNumberOfSlices()
+  const viewport = getActiveViewport();
+  if (!viewport) {
+    activeSliceCount.value = 0;
+    return;
+  }
+  zoomPercent.value = Math.round((viewport.getCamera()?.scale || 1) * 100);
+  activeSliceCount.value = viewerMode.value === "3d" ? 0 : viewport.getNumberOfSlices();
 }
 function setActiveTool(toolName: string, mode: ViewerMode = viewerMode.value) {
-  const group = toolGroup
-  if (!group || mode === '3d' || !availableTools.value.some((tool) => tool.toolName === toolName)) return
-  if (!canWrite.value && ANNOTATION_TOOLS.some((tool) => tool.toolName === toolName)) return
-  availableTools.value.forEach((tool) => group.setToolPassive(tool.toolName, { removeAllBindings: true }))
-  group.setToolActive(PanTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Auxiliary }] })
-  group.setToolActive(ZoomTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Secondary }] })
-  group.setToolActive(StackScrollTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Wheel }] })
-  group.setToolActive(toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Primary }] })
-  if (scaleVisible.value) group.setToolPassive(ScaleOverlayTool.toolName)
-  else group.setToolDisabled(ScaleOverlayTool.toolName)
-  activeTool.value = toolName
+  const group = toolGroup;
+  if (!group || mode === "3d" || !availableTools.value.some((tool) => tool.toolName === toolName)) return;
+  if (!canWrite.value && ANNOTATION_TOOLS.some((tool) => tool.toolName === toolName)) return;
+  availableTools.value.forEach((tool) => group.setToolPassive(tool.toolName, { removeAllBindings: true }));
+  group.setToolActive(PanTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Auxiliary }] });
+  group.setToolActive(ZoomTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Secondary }] });
+  group.setToolActive(StackScrollTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Wheel }] });
+  group.setToolActive(toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Primary }] });
+  if (scaleVisible.value) group.setToolPassive(ScaleOverlayTool.toolName);
+  else group.setToolDisabled(ScaleOverlayTool.toolName);
+  activeTool.value = toolName;
 }
 function configureToolGroup(mode: ViewerMode) {
-  const group = toolGroup
-  if (!group) return
-  availableTools.value.forEach((tool) => group.setToolPassive(tool.toolName, { removeAllBindings: true }))
-  if (scaleVisible.value) group.setToolPassive(ScaleOverlayTool.toolName)
-  else group.setToolDisabled(ScaleOverlayTool.toolName)
-  if (mode === '3d') {
-    group.setToolActive(VolumeRotateTool.toolName, { bindings: [{ mouseButton: csToolsEnums.MouseBindings.Primary }, { mouseButton: csToolsEnums.MouseBindings.Wheel }] })
-    activeTool.value = VolumeRotateTool.toolName
-    return
+  const group = toolGroup;
+  if (!group) return;
+  availableTools.value.forEach((tool) => group.setToolPassive(tool.toolName, { removeAllBindings: true }));
+  if (scaleVisible.value) group.setToolPassive(ScaleOverlayTool.toolName);
+  else group.setToolDisabled(ScaleOverlayTool.toolName);
+  if (mode === "3d") {
+    group.setToolActive(VolumeRotateTool.toolName, {
+      bindings: [{ mouseButton: csToolsEnums.MouseBindings.Primary }, { mouseButton: csToolsEnums.MouseBindings.Wheel }]
+    });
+    activeTool.value = VolumeRotateTool.toolName;
+    return;
   }
-  setActiveTool(activeTool.value === VolumeRotateTool.toolName ? WindowLevelTool.toolName : activeTool.value, mode)
+  setActiveTool(activeTool.value === VolumeRotateTool.toolName ? WindowLevelTool.toolName : activeTool.value, mode);
 }
 function isActiveViewportEvent(event: Event) {
-  return viewportElements.get(activeViewportId.value) === event.currentTarget
+  return viewportElements.get(activeViewportId.value) === event.currentTarget;
 }
-function onStackNewImage(event: Event) { if (isActiveViewportEvent(event)) { currentSlice.value = ((event as CustomEvent).detail?.imageIdIndex ?? 0) + 1; activeSliceCount.value = imageIds.length } }
+function onStackNewImage(event: Event) {
+  if (isActiveViewportEvent(event)) {
+    currentSlice.value = ((event as CustomEvent).detail?.imageIdIndex ?? 0) + 1;
+    activeSliceCount.value = imageIds.length;
+  }
+}
 function onVolumeNewImage(event: Event) {
-  if (!isActiveViewportEvent(event) || viewerMode.value !== 'mpr') return
-  const viewport = getActiveViewport() as csTypes.IVolumeViewport | null
-  if (!viewport) return
-  currentSlice.value = viewport.getSliceIndex() + 1
-  activeSliceCount.value = viewport.getNumberOfSlices()
+  if (!isActiveViewportEvent(event) || viewerMode.value !== "mpr") return;
+  const viewport = getActiveViewport() as csTypes.IVolumeViewport | null;
+  if (!viewport) return;
+  currentSlice.value = viewport.getSliceIndex() + 1;
+  activeSliceCount.value = viewport.getNumberOfSlices();
 }
-function onCameraModified(event: Event) { if (isActiveViewportEvent(event)) updateViewportReadout() }
+function onCameraModified(event: Event) {
+  if (isActiveViewportEvent(event)) updateViewportReadout();
+}
 function onAnnotationChanged(event: Event) {
-  if (suppressAnnotationEvents || unmounted) return
-  if (loading.value || switchingMode.value || saving.value) { refreshAnnotationCount(); return }
-  const detail = (event as CustomEvent).detail
-  const changedAnnotation = detail?.annotation
-  if (changedAnnotation?.metadata?.toolName && !ANNOTATION_TOOL_NAMES.has(changedAnnotation.metadata.toolName)) return
-  const viewportId = detail?.viewportId || changedAnnotation?.metadata?.viewportId
-  if (detail?.renderingEngineId && detail.renderingEngineId !== RENDERING_ENGINE_ID) return
-  if (viewportId && !viewportMap.has(viewportId)) return
-  const referencedImageId = changedAnnotation?.metadata?.referencedImageId
-  if (!viewportId && referencedImageId && !imageIdToSop[referencedImageId]) return
-  if (!viewportId && !referencedImageId && changedAnnotation?.annotationUID && event.type !== csToolsEnums.Events.ANNOTATION_REMOVED && !annotation.state.getAllAnnotations().some((item) => item.annotationUID === changedAnnotation.annotationUID)) return
-  annotationsDirty = true
-  annotationMutationGeneration++
-  refreshAnnotationCount()
+  if (suppressAnnotationEvents || unmounted) return;
+  if (loading.value || switchingMode.value || saving.value) {
+    refreshAnnotationCount();
+    return;
+  }
+  const detail = (event as CustomEvent).detail;
+  const changedAnnotation = detail?.annotation;
+  if (changedAnnotation?.metadata?.toolName && !ANNOTATION_TOOL_NAMES.has(changedAnnotation.metadata.toolName)) return;
+  const viewportId = detail?.viewportId || changedAnnotation?.metadata?.viewportId;
+  if (detail?.renderingEngineId && detail.renderingEngineId !== RENDERING_ENGINE_ID) return;
+  if (viewportId && !viewportMap.has(viewportId)) return;
+  const referencedImageId = changedAnnotation?.metadata?.referencedImageId;
+  if (!viewportId && referencedImageId && !imageIdToSop[referencedImageId]) return;
+  if (
+    !viewportId &&
+    !referencedImageId &&
+    changedAnnotation?.annotationUID &&
+    event.type !== csToolsEnums.Events.ANNOTATION_REMOVED &&
+    !annotation.state.getAllAnnotations().some((item) => item.annotationUID === changedAnnotation.annotationUID)
+  )
+    return;
+  annotationsDirty = true;
+  annotationMutationGeneration++;
+  refreshAnnotationCount();
 }
 function addAnnotationListeners() {
-  ANNOTATION_CHANGE_EVENTS.forEach((eventName) => csEventTarget.addEventListener(eventName, onAnnotationChanged))
+  ANNOTATION_CHANGE_EVENTS.forEach((eventName) => csEventTarget.addEventListener(eventName, onAnnotationChanged));
 }
 function removeAnnotationListeners() {
-  ANNOTATION_CHANGE_EVENTS.forEach((eventName) => csEventTarget.removeEventListener(eventName, onAnnotationChanged))
+  ANNOTATION_CHANGE_EVENTS.forEach((eventName) => csEventTarget.removeEventListener(eventName, onAnnotationChanged));
 }
 function addViewportListeners() {
   viewportElements.forEach((element) => {
-    element.addEventListener(csEnums.Events.STACK_NEW_IMAGE, onStackNewImage)
-    element.addEventListener(csEnums.Events.VOLUME_NEW_IMAGE, onVolumeNewImage)
-    element.addEventListener(csEnums.Events.CAMERA_MODIFIED, onCameraModified)
-  })
+    element.addEventListener(csEnums.Events.STACK_NEW_IMAGE, onStackNewImage);
+    element.addEventListener(csEnums.Events.VOLUME_NEW_IMAGE, onVolumeNewImage);
+    element.addEventListener(csEnums.Events.CAMERA_MODIFIED, onCameraModified);
+  });
 }
 function removeViewportListeners() {
   viewportElements.forEach((element) => {
-    element.removeEventListener(csEnums.Events.STACK_NEW_IMAGE, onStackNewImage)
-    element.removeEventListener(csEnums.Events.VOLUME_NEW_IMAGE, onVolumeNewImage)
-    element.removeEventListener(csEnums.Events.CAMERA_MODIFIED, onCameraModified)
-  })
+    element.removeEventListener(csEnums.Events.STACK_NEW_IMAGE, onStackNewImage);
+    element.removeEventListener(csEnums.Events.VOLUME_NEW_IMAGE, onVolumeNewImage);
+    element.removeEventListener(csEnums.Events.CAMERA_MODIFIED, onCameraModified);
+  });
 }
 function disposeViewport() {
-  viewportGeneration++
-  removeViewportListeners()
-  toolGroup?.removeViewports(RENDERING_ENGINE_ID)
-  viewportMap.forEach((_, id) => renderingEngine?.disableElement(id))
-  viewportMap.clear(); viewports = []; activeViewportId.value = ''
-  suppressAnnotationEvents = true
-  try { annotation.state.removeAllAnnotations() } finally { suppressAnnotationEvents = false }
-  annotationCount.value = 0
+  viewportGeneration++;
+  removeViewportListeners();
+  toolGroup?.removeViewports(RENDERING_ENGINE_ID);
+  viewportMap.forEach((_, id) => renderingEngine?.disableElement(id));
+  viewportMap.clear();
+  viewports = [];
+  activeViewportId.value = "";
+  suppressAnnotationEvents = true;
+  try {
+    annotation.state.removeAllAnnotations();
+  } finally {
+    suppressAnnotationEvents = false;
+  }
+  annotationCount.value = 0;
 }
 function destroyVolume(target: PacsVolume) {
-  try { target.destroy() } catch (error) { console.warn('[PACS] volume 释放失败:', error) }
-  try { target.removeFromCache() } catch (error) { console.warn('[PACS] volume 已从缓存移除:', error) }
+  try {
+    target.destroy();
+  } catch (error) {
+    console.warn("[PACS] volume 释放失败:", error);
+  }
+  try {
+    target.removeFromCache();
+  } catch (error) {
+    console.warn("[PACS] volume 已从缓存移除:", error);
+  }
 }
 function releaseVolume() {
-  volumeGeneration++
-  const target = volume
-  volume = null; volumeBuildPromise = null; volumeBuilding.value = false; volumeFailureReason.value = ''
-  if (target) destroyVolume(target)
+  volumeGeneration++;
+  volumeStreamToken++;
+  if (volumeRenderFrame) cancelAnimationFrame(volumeRenderFrame);
+  volumeRenderFrame = 0;
+  volumeStreaming.value = false;
+  volumeLoadProgress.value = 0;
+  const target = volume;
+  volume = null;
+  volumeBuildPromise = null;
+  volumeBuilding.value = false;
+  volumeFailureReason.value = "";
+  if (target) destroyVolume(target);
 }
-function currentVolumeId() { return `pacs-volume:${viewerInstanceId}:${volumeGeneration}:${currentStudyUid.value}:${currentSeriesUid.value}` }
+function currentVolumeId() {
+  return `pacs-volume:${viewerInstanceId}:${volumeGeneration}:${currentStudyUid.value}:${currentSeriesUid.value}`;
+}
 async function ensureVolume(seriesToken: number): Promise<PacsVolume | null> {
-  if (seriesToken !== seriesGeneration || unmounted || !volumeCapabilitySupported.value || imageIds.length < 2) return null
-  if (volume?.volumeId === currentVolumeId()) return volume
-  if (volumeBuildPromise) return volumeBuildPromise
-  const desiredId = currentVolumeId()
-  const buildGeneration = volumeGeneration
+  if (seriesToken !== seriesGeneration || unmounted || !volumeCapabilitySupported.value || imageIds.length < 2) return null;
+  if (volume?.volumeId === currentVolumeId()) return volume;
+  if (volumeBuildPromise) return volumeBuildPromise;
+  const desiredId = currentVolumeId();
+  const buildGeneration = volumeGeneration;
   const promise = (async () => {
-    volumeBuilding.value = true
+    volumeBuilding.value = true;
     try {
-      const created = await volumeLoader.createAndCacheVolumeFromImages(desiredId, imageIds)
-      if (seriesToken !== seriesGeneration || unmounted || buildGeneration !== volumeGeneration || desiredId !== currentVolumeId()) { destroyVolume(created); return null }
-      volume = created
-      return created
-    } catch (error: any) { if (seriesToken === seriesGeneration && buildGeneration === volumeGeneration && !unmounted) volumeFailureReason.value = `体积构建失败：${error?.message || error}`; throw error }
-    finally { if (buildGeneration === volumeGeneration && !unmounted) volumeBuilding.value = false }
-  })()
-  volumeBuildPromise = promise
-  try { return await promise } finally { if (volumeBuildPromise === promise) volumeBuildPromise = null }
+      const created = await volumeLoader.createAndCacheVolumeFromImages(desiredId, imageIds);
+      if (seriesToken !== seriesGeneration || unmounted || buildGeneration !== volumeGeneration || desiredId !== currentVolumeId()) {
+        destroyVolume(created);
+        return null;
+      }
+      volume = created;
+      // Cornerstone 5.19 的 setVolumes 不再自动触发 volume.load()，只预取首/中/末三帧，
+      // 不显式拉全量会导致体素长期为 0：MPR 呈均匀灰、3D 只剩透明空场
+      streamVolume(created);
+      return created;
+    } catch (error: any) {
+      if (seriesToken === seriesGeneration && buildGeneration === volumeGeneration && !unmounted)
+        volumeFailureReason.value = `体积构建失败：${error?.message || error}`;
+      throw error;
+    } finally {
+      if (buildGeneration === volumeGeneration && !unmounted) volumeBuilding.value = false;
+    }
+  })();
+  volumeBuildPromise = promise;
+  try {
+    return await promise;
+  } finally {
+    if (volumeBuildPromise === promise) volumeBuildPromise = null;
+  }
+}
+let volumeStreamToken = 0;
+let volumeRenderFrame = 0;
+function scheduleVolumeRender() {
+  if (volumeRenderFrame) return;
+  volumeRenderFrame = requestAnimationFrame(() => {
+    volumeRenderFrame = 0;
+    if (unmounted) return;
+    renderViewports();
+  });
+}
+// 流式加载剩余帧，边加载边增量刷新视图，避免长时间停留在空白体积上
+function streamVolume(target: PacsVolume) {
+  const token = ++volumeStreamToken;
+  volumeStreaming.value = true;
+  volumeLoadProgress.value = 0;
+  target.load((...args: unknown[]) => {
+    if (token !== volumeStreamToken || unmounted) return;
+    const status = (args[0] || {}) as { framesProcessed?: number; totalNumFrames?: number };
+    const total = status.totalNumFrames || imageIds.length || 1;
+    const percent = Math.min(100, Math.round(((status.framesProcessed || 0) / total) * 100));
+    if (percent !== volumeLoadProgress.value) volumeLoadProgress.value = percent;
+    if (percent >= 100) volumeStreaming.value = false;
+    scheduleVolumeRender();
+  });
+}
+const VOLUME_3D_VIEW_DIRECTION: [number, number, number] = [0.85, -0.75, 0.6];
+function applyVolumeObliqueCamera(viewport: csTypes.IVolumeViewport) {
+  viewport.resetCamera();
+  const camera = viewport.getCamera();
+  const focalPoint: [number, number, number] = [camera.focalPoint?.[0] ?? 0, camera.focalPoint?.[1] ?? 0, camera.focalPoint?.[2] ?? 0];
+  const origin: [number, number, number] = [
+    camera.position?.[0] ?? focalPoint[0],
+    camera.position?.[1] ?? focalPoint[1],
+    camera.position?.[2] ?? focalPoint[2]
+  ];
+  const distance = Math.hypot(origin[0] - focalPoint[0], origin[1] - focalPoint[1], origin[2] - focalPoint[2]) || 400;
+  const [dx, dy, dz] = VOLUME_3D_VIEW_DIRECTION;
+  const length = Math.hypot(dx, dy, dz) || 1;
+  const position: [number, number, number] = [
+    focalPoint[0] + (dx / length) * distance,
+    focalPoint[1] + (dy / length) * distance,
+    focalPoint[2] + (dz / length) * distance
+  ];
+  // 视线方向（由相机指向中心），viewUp 必须与其正交，否则视图矩阵会退化导致全黑
+  const nx = -dx / length;
+  const ny = -dy / length;
+  const nz = -dz / length;
+  let ux = 0;
+  let uy = 0;
+  let uz = 1;
+  if (Math.abs(nz) > 0.98) {
+    ux = 0;
+    uy = 1;
+    uz = 0;
+  }
+  const projection = ux * nx + uy * ny + uz * nz;
+  let vx = ux - projection * nx;
+  let vy = uy - projection * ny;
+  let vz = uz - projection * nz;
+  const viewUpLength = Math.hypot(vx, vy, vz) || 1;
+  vx /= viewUpLength;
+  vy /= viewUpLength;
+  vz /= viewUpLength;
+  // 轴位 resetCamera 的取景高度盖不住长轴，斜视后会被裁切，按体积包围球重新计算正交取景高度
+  const dimensions = (volume?.dimensions || []) as number[];
+  const volumeSpacing = (volume?.spacing || []) as number[];
+  const radius = Math.hypot(
+    ((dimensions[0] || 0) * (volumeSpacing[0] || 1)) / 2,
+    ((dimensions[1] || 0) * (volumeSpacing[1] || 1)) / 2,
+    ((dimensions[2] || 0) * (volumeSpacing[2] || 1)) / 2
+  );
+  const parallelScale = radius > 0 ? radius * 1.15 : camera.parallelScale;
+  viewport.setCamera({ position, focalPoint, viewUp: [vx, vy, vz], parallelScale });
+  viewport.render();
 }
 async function activateViewport(mode: ViewerMode): Promise<boolean> {
-  const engine = renderingEngine
-  if (!engine || !imageIds.length) return false
-  const seriesToken = seriesGeneration
-  stopCine(); disposeViewport()
-  const activationToken = viewportGeneration
-  currentActivationToken = activationToken
-  viewerMode.value = mode
-  await nextTick()
-  if (unmounted || activationToken !== viewportGeneration) return false
-  const slots = viewportSlots.value
+  const engine = renderingEngine;
+  if (!engine || !imageIds.length) return false;
+  const seriesToken = seriesGeneration;
+  stopCine();
+  disposeViewport();
+  const activationToken = viewportGeneration;
+  currentActivationToken = activationToken;
+  viewerMode.value = mode;
+  await nextTick();
+  if (unmounted || activationToken !== viewportGeneration) return false;
+  const slots = viewportSlots.value;
   slots.forEach((slot) => {
-    const element = viewportElements.get(slot.id)
-    if (!element) throw new Error(`视口 ${slot.id} 尚未挂载`)
-    engine.enableElement({ viewportId: slot.id, type: getViewportType(mode), element, defaultOptions: { background: [0, 0, 0], invert: invert.value } as csTypes.ViewportInputOptions })
-    const created = engine.getViewport<PacsViewport>(slot.id)
-    viewportMap.set(slot.id, created); viewports.push(created); toolGroup?.addViewport(slot.id, RENDERING_ENGINE_ID)
-  })
-  activeViewportId.value = slots[0]?.id || ''
-  configureToolGroup(mode); addViewportListeners()
-  if (mode === 'mpr' || mode === '3d') {
-    const currentVolume = await ensureVolume(seriesToken)
-    if (activationToken !== viewportGeneration || seriesToken !== seriesGeneration || unmounted || !currentVolume) return false
-    await Promise.all(viewports.map(async (created, index) => {
-      const volumeViewport = created as csTypes.IBaseVolumeViewport
-      await volumeViewport.setVolumes([{ volumeId: currentVolume.volumeId }], true, true)
-      if (mode === 'mpr') (volumeViewport as csTypes.IVolumeViewport).setOrientation(mprOrientationMap[slots[index]!.orientation])
-      else { const modality = String(currentSeries.value?.modality || '').toUpperCase(); const preset = modality === 'CT' ? 'CT-Bone' : modality === 'MR' ? 'MR-Default' : undefined; volumeViewport.setProperties(preset ? { preset } : { sampleDistanceMultiplier: 1 }) }
-    }))
-    if (activationToken !== viewportGeneration || unmounted) return false
-    viewports.forEach((created) => (created as csTypes.IBaseVolumeViewport).resetCamera())
-    totalSlices.value = imageIds.length
-    activeSliceCount.value = mode === '3d' ? 0 : (viewports[0] as csTypes.IVolumeViewport).getNumberOfSlices()
+    const element = viewportElements.get(slot.id);
+    if (!element) throw new Error(`视口 ${slot.id} 尚未挂载`);
+    engine.enableElement({
+      viewportId: slot.id,
+      type: getViewportType(mode),
+      element,
+      defaultOptions: { background: [0, 0, 0], invert: invert.value } as csTypes.ViewportInputOptions
+    });
+    const created = engine.getViewport<PacsViewport>(slot.id);
+    viewportMap.set(slot.id, created);
+    viewports.push(created);
+    toolGroup?.addViewport(slot.id, RENDERING_ENGINE_ID);
+  });
+  activeViewportId.value = slots[0]?.id || "";
+  configureToolGroup(mode);
+  addViewportListeners();
+  if (mode === "mpr" || mode === "3d") {
+    const currentVolume = await ensureVolume(seriesToken);
+    if (activationToken !== viewportGeneration || seriesToken !== seriesGeneration || unmounted || !currentVolume) return false;
+    await Promise.all(
+      viewports.map(async (created, index) => {
+        const volumeViewport = created as csTypes.IBaseVolumeViewport;
+        await volumeViewport.setVolumes([{ volumeId: currentVolume.volumeId }], true, true);
+        if (mode === "mpr") (volumeViewport as csTypes.IVolumeViewport).setOrientation(mprOrientationMap[slots[index]!.orientation]);
+        else {
+          const modality = String(currentSeries.value?.modality || "").toUpperCase();
+          const preset = modality === "CT" ? "CT-Bone" : modality === "MR" ? "MR-Default" : undefined;
+          volumeViewport.setProperties(preset ? { preset, sampleDistanceMultiplier: 2 } : { sampleDistanceMultiplier: 2 });
+        }
+      })
+    );
+    if (activationToken !== viewportGeneration || unmounted) return false;
+    viewports.forEach((created) => {
+      if (mode === "3d") applyVolumeObliqueCamera(created as csTypes.IVolumeViewport);
+      else (created as csTypes.IBaseVolumeViewport).resetCamera();
+    });
+    totalSlices.value = imageIds.length;
+    activeSliceCount.value = mode === "3d" ? 0 : (viewports[0] as csTypes.IVolumeViewport).getNumberOfSlices();
   } else {
-    const initialIndex = Math.max(0, Math.min(currentSlice.value - 1, imageIds.length - 1))
-    await (viewports[0] as csTypes.IStackViewport).setStack(imageIds, initialIndex)
-    totalSlices.value = imageIds.length; currentSlice.value = initialIndex + 1
+    const initialIndex = Math.max(0, Math.min(currentSlice.value - 1, imageIds.length - 1));
+    await (viewports[0] as csTypes.IStackViewport).setStack(imageIds, initialIndex);
+    totalSlices.value = imageIds.length;
+    currentSlice.value = initialIndex + 1;
   }
-  if (activationToken !== viewportGeneration || seriesToken !== seriesGeneration || unmounted) return false
-  currentSlice.value = Math.min(currentSlice.value, totalSlices.value)
-  readWindowPresets(); applyWindow(0, mode); renderViewports(); updateViewportReadout()
-  return true
+  if (activationToken !== viewportGeneration || seriesToken !== seriesGeneration || unmounted) return false;
+  currentSlice.value = Math.min(currentSlice.value, totalSlices.value);
+  readWindowPresets();
+  applyWindow(0, mode);
+  renderViewports();
+  updateViewportReadout();
+  return true;
+}
+let resizeFrame = 0;
+const viewportAreaRef = ref<HTMLElement | null>(null);
+let viewportResizeObserver: ResizeObserver | null = null;
+function scheduleEngineResize() {
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    if (unmounted || !renderingEngine) return;
+    try {
+      renderingEngine.resize(true, true);
+    } catch (error) {
+      console.warn("[PACS] 视口尺寸更新失败:", error);
+    }
+  });
+}
+function setupViewerResizeObserver() {
+  if (viewportResizeObserver || !viewportAreaRef.value) return;
+  viewportResizeObserver = new ResizeObserver(scheduleEngineResize);
+  viewportResizeObserver.observe(viewportAreaRef.value);
+}
+function teardownViewerResizeObserver() {
+  viewportResizeObserver?.disconnect();
+  viewportResizeObserver = null;
+  if (resizeFrame) cancelAnimationFrame(resizeFrame);
+  resizeFrame = 0;
 }
 async function setupViewer() {
-  await ensureInit(); probeVolumeCapabilities()
-  if (unmounted) return
-  renderingEngine = new RenderingEngine(RENDERING_ENGINE_ID)
-  toolGroup = ToolGroupManager.createToolGroup(TOOL_GROUP_ID)
-  if (!toolGroup) throw new Error('无法创建 PACS 工具组')
-  availableTools.value.forEach((tool) => toolGroup!.addTool(tool.toolName))
-  addAnnotationListeners()
+  await ensureInit();
+  probeVolumeCapabilities();
+  if (unmounted) return;
+  renderingEngine = new RenderingEngine(RENDERING_ENGINE_ID);
+  toolGroup = ToolGroupManager.createToolGroup(TOOL_GROUP_ID);
+  if (!toolGroup) throw new Error("无法创建 PACS 工具组");
+  availableTools.value.forEach((tool) => toolGroup!.addTool(tool.toolName));
+  addAnnotationListeners();
+  setupViewerResizeObserver();
 }
 function isModeDisabled(mode: ViewerMode) {
-  if (switchingMode.value || loading.value || volumeBuilding.value || !imageIds.length) return true
-  return (mode === 'mpr' || mode === '3d') && Boolean(volumeModesUnavailableReason.value)
+  if (switchingMode.value || loading.value || volumeBuilding.value || !imageIds.length) return true;
+  return (mode === "mpr" || mode === "3d") && Boolean(volumeModesUnavailableReason.value);
 }
 async function confirmDiscardAnnotations() {
-  if (!annotationsDirty) return true
+  if (!annotationsDirty) return true;
   try {
-    await HsMessageBox.confirm('当前检查存在未保存的批注，继续操作将放弃这些修改。是否继续？', '未保存批注', { type: 'warning', confirmButtonText: '放弃并继续', cancelButtonText: '取消' })
-    annotationsDirty = false
-    return true
-  } catch { return false }
+    await HsMessageBox.confirm("当前检查存在未保存的批注，继续操作将放弃这些修改。是否继续？", "未保存批注", {
+      type: "warning",
+      confirmButtonText: "放弃并继续",
+      cancelButtonText: "取消"
+    });
+    annotationsDirty = false;
+    return true;
+  } catch {
+    return false;
+  }
 }
 async function switchViewerMode(mode: ViewerMode, internal = false): Promise<boolean> {
-  if (
-    mode === viewerMode.value ||
-    switchingMode.value ||
-    volumeBuilding.value ||
-    !imageIds.length ||
-    (!internal && loading.value)
-  ) return false
-  if ((mode === 'mpr' || mode === '3d') && volumeModesUnavailableReason.value) return false
-  if (!(await confirmDiscardAnnotations())) return false
-  if (mode === viewerMode.value || switchingMode.value || volumeBuilding.value || !imageIds.length || (!internal && loading.value)) return false
-  const seriesToken = seriesGeneration
-  switchingMode.value = true
+  if (mode === viewerMode.value || switchingMode.value || volumeBuilding.value || !imageIds.length || (!internal && loading.value)) return false;
+  if ((mode === "mpr" || mode === "3d") && volumeModesUnavailableReason.value) return false;
+  if (!(await confirmDiscardAnnotations())) return false;
+  if (mode === viewerMode.value || switchingMode.value || volumeBuilding.value || !imageIds.length || (!internal && loading.value)) return false;
+  const seriesToken = seriesGeneration;
+  switchingMode.value = true;
   try {
-    if (!(await activateViewport(mode)) || unmounted) return false
-    if (mode === 'stack' || mode === 'cine') await reloadAnnotations()
-    statusText.value = mode === 'mpr' ? 'MPR 多平面重建' : mode === '3d' ? '3D 体积渲染' : mode === 'cine' ? '电影回放就绪' : '就绪'
-    return true
+    if (!(await activateViewport(mode)) || unmounted) return false;
+    if (mode === "stack" || mode === "cine") await reloadAnnotations();
+    statusText.value = mode === "mpr" ? "MPR 多平面重建" : mode === "3d" ? "3D 体积渲染" : mode === "cine" ? "电影回放就绪" : "就绪";
+    return true;
   } catch (error: any) {
-    if (unmounted || seriesToken !== seriesGeneration || currentActivationToken !== viewportGeneration) return false
-    viewportGeneration++
-    const message = error?.message || String(error)
-    if (mode === 'mpr' || mode === '3d') volumeFailureReason.value = message
-    if (mode !== 'stack') {
-      try { await activateViewport('stack'); await reloadAnnotations() } catch (fallbackError) { console.error('[PACS] STACK 回退失败:', fallbackError) }
+    if (unmounted || seriesToken !== seriesGeneration || currentActivationToken !== viewportGeneration) return false;
+    viewportGeneration++;
+    const message = error?.message || String(error);
+    if (mode === "mpr" || mode === "3d") volumeFailureReason.value = message;
+    if (mode !== "stack") {
+      try {
+        await activateViewport("stack");
+        await reloadAnnotations();
+      } catch (fallbackError) {
+        console.error("[PACS] STACK 回退失败:", fallbackError);
+      }
     }
-    HsMessage.error(mode === 'stack' ? `序列模式不可用：${message}` : `${mode.toUpperCase()} 模式不可用，已尝试回退 STACK：${message}`)
-    statusText.value = '模式切换失败'
-    return false
-  } finally { if (!unmounted) switchingMode.value = false }
+    HsMessage.error(mode === "stack" ? `序列模式不可用：${message}` : `${mode.toUpperCase()} 模式不可用，已尝试回退 STACK：${message}`);
+    statusText.value = "模式切换失败";
+    return false;
+  } finally {
+    if (!unmounted) switchingMode.value = false;
+  }
 }
 async function changeLayout(value: ViewerLayout) {
-  if (switchingMode.value || loading.value || volumeBuilding.value || value === layout.value) return
-  if (!(await confirmDiscardAnnotations())) return
-  if (switchingMode.value || loading.value || volumeBuilding.value || value === layout.value) return
-  const previousLayout = layout.value
-  const seriesToken = seriesGeneration
-  layout.value = value
-  if (viewerMode.value !== 'mpr') return
-  switchingMode.value = true
+  if (switchingMode.value || loading.value || volumeBuilding.value || value === layout.value) return;
+  if (!(await confirmDiscardAnnotations())) return;
+  if (switchingMode.value || loading.value || volumeBuilding.value || value === layout.value) return;
+  const previousLayout = layout.value;
+  const seriesToken = seriesGeneration;
+  layout.value = value;
+  if (viewerMode.value !== "mpr") return;
+  switchingMode.value = true;
   try {
-    if (!(await activateViewport('mpr'))) throw new Error(volumeFailureReason.value || '视口布局切换失败')
-    statusText.value = `MPR · ${getViewportLayout(value).count} 视口`
+    if (!(await activateViewport("mpr"))) throw new Error(volumeFailureReason.value || "视口布局切换失败");
+    statusText.value = `MPR · ${getViewportLayout(value).count} 视口`;
   } catch (error: any) {
-    if (seriesToken !== seriesGeneration || unmounted) return
-    layout.value = previousLayout
-    try { await activateViewport('mpr') } catch (rollbackError) { console.error('[PACS] 布局回滚失败:', rollbackError) }
-    HsMessage.error('布局切换失败：' + (error?.message || error))
-  } finally { if (!unmounted) switchingMode.value = false }
+    if (seriesToken !== seriesGeneration || unmounted) return;
+    layout.value = previousLayout;
+    try {
+      await activateViewport("mpr");
+    } catch (rollbackError) {
+      console.error("[PACS] 布局回滚失败:", rollbackError);
+    }
+    HsMessage.error("布局切换失败：" + (error?.message || error));
+  } finally {
+    if (!unmounted) switchingMode.value = false;
+  }
 }
 function changeMprOrientation(value: MprOrientation) {
-  if (switchingMode.value || loading.value || volumeBuilding.value || viewerMode.value !== 'mpr' || layout.value !== '1x1') return
-  mprOrientation.value = value
-  const viewport = viewports[0] as csTypes.IVolumeViewport | undefined
-  if (!viewport) return
-  viewport.setOrientation(mprOrientationMap[value])
-  viewport.resetCamera()
-  currentSlice.value = viewport.getSliceIndex() + 1
-  activeSliceCount.value = viewport.getNumberOfSlices()
-  viewport.render()
+  if (switchingMode.value || loading.value || volumeBuilding.value || viewerMode.value !== "mpr" || layout.value !== "1x1") return;
+  mprOrientation.value = value;
+  const viewport = viewports[0] as csTypes.IVolumeViewport | undefined;
+  if (!viewport) return;
+  viewport.setOrientation(mprOrientationMap[value]);
+  viewport.resetCamera();
+  currentSlice.value = viewport.getSliceIndex() + 1;
+  activeSliceCount.value = viewport.getNumberOfSlices();
+  viewport.render();
 }
-function stopCineTimer() { if (cineTimer !== null) window.clearInterval(cineTimer); cineTimer = null }
-function pauseCine() { cinePlaying.value = false; cineGeneration++; stopCineTimer() }
-function stopCine() { pauseCine(); cineFrameBusy = false }
-function changeCineFps(value: number) { cineFps.value = value; restartCineTimer() }
-function changeCineLoop(value: boolean) { cineLoop.value = value }
+function stopCineTimer() {
+  if (cineTimer !== null) window.clearInterval(cineTimer);
+  cineTimer = null;
+}
+function pauseCine() {
+  cinePlaying.value = false;
+  cineGeneration++;
+  stopCineTimer();
+}
+function stopCine() {
+  pauseCine();
+  cineFrameBusy = false;
+}
+function changeCineFps(value: number) {
+  cineFps.value = value;
+  restartCineTimer();
+}
+function changeCineLoop(value: boolean) {
+  cineLoop.value = value;
+}
 function restartCineTimer() {
-  stopCineTimer()
-  if (!cinePlaying.value || viewerMode.value !== 'cine') return
-  const generation = cineGeneration
-  const fps = Math.min(60, Math.max(1, Number(cineFps.value) || 15))
-  cineTimer = window.setInterval(() => { if (generation === cineGeneration && cinePlaying.value) void advanceCineFrame() }, Math.max(16, Math.round(1000 / fps)))
+  stopCineTimer();
+  if (!cinePlaying.value || viewerMode.value !== "cine") return;
+  const generation = cineGeneration;
+  const fps = Math.min(60, Math.max(1, Number(cineFps.value) || 15));
+  cineTimer = window.setInterval(
+    () => {
+      if (generation === cineGeneration && cinePlaying.value) void advanceCineFrame();
+    },
+    Math.max(16, Math.round(1000 / fps))
+  );
 }
 async function setStackSlice(index: number) {
-  const viewport = getActiveViewport()
-  if (!viewport || (viewerMode.value !== 'stack' && viewerMode.value !== 'cine')) return
-  const target = Math.max(0, Math.min(index, imageIds.length - 1)); const seriesToken = seriesGeneration; const viewportToken = viewportGeneration
-  await (viewport as csTypes.IStackViewport).setImageIdIndex(target)
-  if (seriesToken === seriesGeneration && viewportToken === viewportGeneration && !unmounted) currentSlice.value = target + 1
+  const viewport = getActiveViewport();
+  if (!viewport || (viewerMode.value !== "stack" && viewerMode.value !== "cine")) return;
+  const target = Math.max(0, Math.min(index, imageIds.length - 1));
+  const seriesToken = seriesGeneration;
+  const viewportToken = viewportGeneration;
+  await (viewport as csTypes.IStackViewport).setImageIdIndex(target);
+  if (seriesToken === seriesGeneration && viewportToken === viewportGeneration && !unmounted) currentSlice.value = target + 1;
 }
 async function advanceCineFrame() {
-  if (cineFrameBusy || !cinePlaying.value || !getActiveViewport() || viewerMode.value !== 'cine') return
-  cineFrameBusy = true
-  try { if (!cineLoop.value && currentSlice.value >= totalSlices.value) { pauseCine(); return }; const lastIndex = imageIds.length - 1; await setStackSlice(currentSlice.value > lastIndex ? 0 : currentSlice.value) }
-  catch (error: any) { pauseCine(); HsMessage.error('电影回放失败：' + (error?.message || error)) }
-  finally { cineFrameBusy = false }
+  if (cineFrameBusy || !cinePlaying.value || !getActiveViewport() || viewerMode.value !== "cine") return;
+  cineFrameBusy = true;
+  try {
+    if (!cineLoop.value && currentSlice.value >= totalSlices.value) {
+      pauseCine();
+      return;
+    }
+    const lastIndex = imageIds.length - 1;
+    await setStackSlice(currentSlice.value > lastIndex ? 0 : currentSlice.value);
+  } catch (error: any) {
+    pauseCine();
+    HsMessage.error("电影回放失败：" + (error?.message || error));
+  } finally {
+    cineFrameBusy = false;
+  }
 }
 async function toggleCine() {
-  if (viewerMode.value !== 'cine' && !(await switchViewerMode('cine'))) return
-  if (cinePlaying.value) { pauseCine(); return }
-  const seriesToken = seriesGeneration
-  const viewportToken = viewportGeneration
-  const playbackToken = cineGeneration
+  if (viewerMode.value !== "cine" && !(await switchViewerMode("cine"))) return;
+  if (cinePlaying.value) {
+    pauseCine();
+    return;
+  }
+  const seriesToken = seriesGeneration;
+  const viewportToken = viewportGeneration;
+  const playbackToken = cineGeneration;
   try {
-    await setStackSlice(0)
-    if (unmounted || viewerMode.value !== 'cine' || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || playbackToken !== cineGeneration) return
-    cinePlaying.value = true; cineGeneration++; restartCineTimer()
-  } catch (error: any) { HsMessage.error('无法开始电影回放：' + (error?.message || error)) }
+    await setStackSlice(0);
+    if (
+      unmounted ||
+      viewerMode.value !== "cine" ||
+      seriesToken !== seriesGeneration ||
+      viewportToken !== viewportGeneration ||
+      playbackToken !== cineGeneration
+    )
+      return;
+    cinePlaying.value = true;
+    cineGeneration++;
+    restartCineTimer();
+  } catch (error: any) {
+    HsMessage.error("无法开始电影回放：" + (error?.message || error));
+  }
 }
 async function stepCine(delta: number) {
-  pauseCine()
-  try { await setStackSlice(currentSlice.value - 1 + delta) }
-  catch (error: any) { HsMessage.error('逐帧浏览失败：' + (error?.message || error)) }
+  pauseCine();
+  try {
+    await setStackSlice(currentSlice.value - 1 + delta);
+  } catch (error: any) {
+    HsMessage.error("逐帧浏览失败：" + (error?.message || error));
+  }
 }
 async function goToSlice(index: number) {
-  pauseCine()
-  try { await setStackSlice(index) }
-  catch (error: any) { HsMessage.error('切片跳转失败：' + (error?.message || error)) }
+  pauseCine();
+  try {
+    await setStackSlice(index);
+  } catch (error: any) {
+    HsMessage.error("切片跳转失败：" + (error?.message || error));
+  }
 }
-function updatePatientInfo(study: PacsStudy) { patientInfo.value = [study.patientSex, study.patientId, study.accessionNumber].filter(Boolean).join(' · ') }
+function updatePatientInfo(study: PacsStudy) {
+  patientInfo.value = [study.patientSex, study.patientId, study.accessionNumber].filter(Boolean).join(" · ");
+}
 function clearViewerData() {
-  stopCine(); releaseVolume(); disposeViewport()
-  currentSeriesUid.value = ''; viewerMode.value = 'stack'; layout.value = '1x1'; mprOrientation.value = 'axial'
-  imageIds = []; imageIdToSop = {}; currentSlice.value = 1; activeSliceCount.value = 0; totalSlices.value = 0; zoomPercent.value = 100
-  dicomExportSopUid.value = ''; dicomAnnotationObjects.value = []; annotationsDirty = false; annotationMutationGeneration++
-  readWindowPresets()
+  stopCine();
+  releaseVolume();
+  disposeViewport();
+  currentSeriesUid.value = "";
+  viewerMode.value = "stack";
+  layout.value = "1x1";
+  mprOrientation.value = "axial";
+  imageIds = [];
+  imageIdToSop = {};
+  currentSlice.value = 1;
+  activeSliceCount.value = 0;
+  totalSlices.value = 0;
+  zoomPercent.value = 100;
+  dicomExportSopUid.value = "";
+  dicomAnnotationObjects.value = [];
+  annotationsDirty = false;
+  annotationMutationGeneration++;
+  readWindowPresets();
 }
 async function loadThumbnails(study: PacsStudy) {
   study.series?.forEach((series) => {
-    const first = [...(series.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0))[0]
-    if (!first?.sopInstanceUid) return
-    void pacsStore.getInstancePreview(study.studyInstanceUid, first.sopInstanceUid).then((url) => { if (!unmounted && currentStudyUid.value === study.studyInstanceUid) thumbnails.value[series.seriesInstanceUid] = url }).catch((error) => console.warn('[PACS] 序列缩略图加载失败:', error))
-  })
+    const first = [...(series.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0))[0];
+    if (!first?.sopInstanceUid) return;
+    void pacsStore
+      .getInstancePreview(study.studyInstanceUid, first.sopInstanceUid)
+      .then((url) => {
+        if (!unmounted && currentStudyUid.value === study.studyInstanceUid) thumbnails.value[series.seriesInstanceUid] = url;
+      })
+      .catch((error) => console.warn("[PACS] 序列缩略图加载失败:", error));
+  });
 }
 async function loadStudy(studyUid?: string) {
-  if (saving.value) return
-  const requestToken = ++studyRequestGeneration
-  seriesGeneration++; annotationRequestGeneration++; dicomObjectsRequestGeneration++
-  loading.value = true; statusText.value = '加载检查中...'
+  if (saving.value) return;
+  const requestToken = ++studyRequestGeneration;
+  seriesGeneration++;
+  annotationRequestGeneration++;
+  dicomObjectsRequestGeneration++;
+  loading.value = true;
+  statusText.value = "加载检查中...";
   try {
-    const targetUid = studyUid || studies.value[0]?.studyInstanceUid || ''
-    const study = targetUid ? await pacsStore.getStudy(targetUid) : null
-    if (requestToken !== studyRequestGeneration || unmounted || !study) return
-    currentStudy.value = study; currentStudyUid.value = study.studyInstanceUid; reportStudyUid.value = study.studyInstanceUid
-    seriesList.value = study.series || []; thumbnails.value = {}; updatePatientInfo(study); void loadThumbnails(study)
-    const primary = [...seriesList.value].sort((a, b) => (b.numberOfInstances || 0) - (a.numberOfInstances || 0))[0]
-    if (!primary) { clearViewerData(); statusText.value = '无可用序列'; return }
-    const activated = await selectSeries(primary.seriesInstanceUid, requestToken, true)
-    if (requestToken !== studyRequestGeneration || unmounted || !activated) return
-    await Promise.all([reloadAnnotations(), refreshDicomObjects()])
-    if (requestToken !== studyRequestGeneration || unmounted) return
-    statusText.value = viewerMode.value === 'mpr' ? 'MPR · 冠状位 / 轴位' : '就绪'
-  } catch (error: any) { if (requestToken !== studyRequestGeneration || unmounted) return; statusText.value = '加载失败'; HsMessage.error('影像加载失败：' + (error?.message || error)); console.error('[PACS] loadStudy error:', error) }
-  finally { if (requestToken === studyRequestGeneration && !unmounted) loading.value = false }
+    const targetUid = studyUid || studies.value[0]?.studyInstanceUid || "";
+    const study = targetUid ? await pacsStore.getStudy(targetUid) : null;
+    if (requestToken !== studyRequestGeneration || unmounted || !study) return;
+    currentStudy.value = study;
+    currentStudyUid.value = study.studyInstanceUid;
+    reportStudyUid.value = study.studyInstanceUid;
+    seriesList.value = study.series || [];
+    thumbnails.value = {};
+    updatePatientInfo(study);
+    void loadThumbnails(study);
+    const primary = [...seriesList.value].sort((a, b) => (b.numberOfInstances || 0) - (a.numberOfInstances || 0))[0];
+    if (!primary) {
+      clearViewerData();
+      statusText.value = "无可用序列";
+      return;
+    }
+    const activated = await selectSeries(primary.seriesInstanceUid, requestToken, true);
+    if (requestToken !== studyRequestGeneration || unmounted || !activated) return;
+    await Promise.all([reloadAnnotations(), refreshDicomObjects()]);
+    if (requestToken !== studyRequestGeneration || unmounted) return;
+    statusText.value = viewerMode.value === "mpr" ? "MPR · 冠状位 / 轴位" : "就绪";
+  } catch (error: any) {
+    if (requestToken !== studyRequestGeneration || unmounted) return;
+    statusText.value = "加载失败";
+    HsMessage.error("影像加载失败：" + (error?.message || error));
+    console.error("[PACS] loadStudy error:", error);
+  } finally {
+    if (requestToken === studyRequestGeneration && !unmounted) loading.value = false;
+  }
 }
 async function loadInitialStudy() {
-  const requestToken = ++studyListRequestGeneration
-  browserLoading.value = true
+  const requestToken = ++studyListRequestGeneration;
+  browserLoading.value = true;
   try {
-    const result = await pacsStore.getStudies()
-    if (requestToken !== studyListRequestGeneration || unmounted) return
+    const result = await pacsStore.getStudies();
+    if (requestToken !== studyListRequestGeneration || unmounted) return;
     if (!result.length && canIngest.value) {
-      const seed = await pacsStore.seedDemo()
-      if (requestToken !== studyListRequestGeneration || unmounted) return
-      studies.value = [{ studyInstanceUid: seed.studyInstanceUid, patientName: 'Demo^Patient', patientId: 'DEMO-0001', modalities: ['CT'], numberOfSeries: 1, numberOfInstances: seed.instances.length }]
-    } else studies.value = result
-    await loadStudy()
-  } catch (error: any) { if (requestToken === studyListRequestGeneration && !unmounted) HsMessage.error('检查列表加载失败：' + (error?.message || error)) }
-  finally { if (requestToken === studyListRequestGeneration && !unmounted) browserLoading.value = false }
+      const seed = await pacsStore.seedDemo();
+      if (requestToken !== studyListRequestGeneration || unmounted) return;
+      studies.value = [
+        {
+          studyInstanceUid: seed.studyInstanceUid,
+          patientName: "Demo^Patient",
+          patientId: "DEMO-0001",
+          modalities: ["CT"],
+          numberOfSeries: 1,
+          numberOfInstances: seed.instances.length
+        }
+      ];
+    } else studies.value = result;
+    await loadStudy();
+  } catch (error: any) {
+    if (requestToken === studyListRequestGeneration && !unmounted) HsMessage.error("检查列表加载失败：" + (error?.message || error));
+  } finally {
+    if (requestToken === studyListRequestGeneration && !unmounted) browserLoading.value = false;
+  }
 }
 async function queryStudies(payload: { patientId?: string; studyDate?: string }) {
-  const requestToken = ++studyListRequestGeneration
-  browserLoading.value = true
+  const requestToken = ++studyListRequestGeneration;
+  browserLoading.value = true;
   try {
-    const result = await pacsStore.getStudies(payload)
-    if (requestToken !== studyListRequestGeneration || unmounted) return
-    studies.value = result
-    if (result.length && !result.some((study) => study.studyInstanceUid === currentStudyUid.value)) await loadStudy(result[0]!.studyInstanceUid)
-  } catch (error: any) { if (requestToken === studyListRequestGeneration && !unmounted) HsMessage.error('检查查询失败：' + (error?.message || error)) }
-  finally { if (requestToken === studyListRequestGeneration && !unmounted) browserLoading.value = false }
+    const result = await pacsStore.getStudies(payload);
+    if (requestToken !== studyListRequestGeneration || unmounted) return;
+    studies.value = result;
+    if (result.length && !result.some((study) => study.studyInstanceUid === currentStudyUid.value)) await loadStudy(result[0]!.studyInstanceUid);
+  } catch (error: any) {
+    if (requestToken === studyListRequestGeneration && !unmounted) HsMessage.error("检查查询失败：" + (error?.message || error));
+  } finally {
+    if (requestToken === studyListRequestGeneration && !unmounted) browserLoading.value = false;
+  }
 }
-async function openStudy(studyUid: string) { if (studyUid !== currentStudyUid.value && !loading.value && !saving.value) await loadStudy(studyUid) }
+async function openStudy(studyUid: string) {
+  if (studyUid !== currentStudyUid.value && !loading.value && !saving.value) await loadStudy(studyUid);
+}
 async function selectSeries(seriesUid: string, studyToken = studyRequestGeneration, internal = false): Promise<boolean> {
-  const series = seriesList.value.find((item) => item.seriesInstanceUid === seriesUid)
-  if (!series || !renderingEngine || switchingMode.value || saving.value || seriesUid === currentSeriesUid.value || (!internal && loading.value)) return false
-  if (!(await confirmDiscardAnnotations())) return false
-  if (studyToken !== studyRequestGeneration || switchingMode.value || saving.value || (!internal && loading.value) || unmounted) return false
-  const seriesToken = ++seriesGeneration
-  stopCine(); loading.value = true; statusText.value = '加载序列中...'
+  const series = seriesList.value.find((item) => item.seriesInstanceUid === seriesUid);
+  if (!series || !renderingEngine || switchingMode.value || saving.value || seriesUid === currentSeriesUid.value || (!internal && loading.value))
+    return false;
+  if (!(await confirmDiscardAnnotations())) return false;
+  if (studyToken !== studyRequestGeneration || switchingMode.value || saving.value || (!internal && loading.value) || unmounted) return false;
+  const seriesToken = ++seriesGeneration;
+  stopCine();
+  loading.value = true;
+  statusText.value = "加载序列中...";
   try {
-    clearViewerData(); currentSeriesUid.value = seriesUid; viewerMode.value = 'stack'; layout.value = '1x1'; mprOrientation.value = 'axial'; currentSlice.value = 1; dicomExportSopUid.value = ''
-    const instances = [...(series.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0))
-    const sopUids = instances.map((instance) => instance.sopInstanceUid).filter((uid): uid is string => Boolean(uid))
-    imageIds = sopUids.map((sop) => buildImageId(currentStudyUid.value, sop)); imageIdToSop = Object.fromEntries(imageIds.map((id, index) => [id, sopUids[index]!])); totalSlices.value = imageIds.length
-    if (!(await activateViewport('stack')) || seriesToken !== seriesGeneration || studyToken !== studyRequestGeneration || unmounted) return false
-    statusText.value = '就绪'
+    clearViewerData();
+    currentSeriesUid.value = seriesUid;
+    viewerMode.value = "stack";
+    layout.value = "1x1";
+    mprOrientation.value = "axial";
+    currentSlice.value = 1;
+    dicomExportSopUid.value = "";
+    const instances = [...(series.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0));
+    const sopUids = instances.map((instance) => instance.sopInstanceUid).filter((uid): uid is string => Boolean(uid));
+    imageIds = sopUids.map((sop) => buildImageId(currentStudyUid.value, sop));
+    imageIdToSop = Object.fromEntries(imageIds.map((id, index) => [id, sopUids[index]!]));
+    totalSlices.value = imageIds.length;
+    if (!(await activateViewport("stack")) || seriesToken !== seriesGeneration || studyToken !== studyRequestGeneration || unmounted) return false;
+    statusText.value = "就绪";
     if (imageIds.length > 1 && !volumeModesUnavailableReason.value) {
-      layout.value = '1x2'
-      if (await switchViewerMode('mpr', true)) statusText.value = 'MPR · 冠状位 / 轴位'
+      layout.value = "1x2";
+      if (await switchViewerMode("mpr", true)) statusText.value = "MPR · 冠状位 / 轴位";
     }
-    return seriesToken === seriesGeneration && studyToken === studyRequestGeneration && !unmounted
-  } catch (error: any) { if (seriesToken !== seriesGeneration || unmounted) return false; disposeViewport(); statusText.value = '序列加载失败'; HsMessage.error('序列加载失败：' + (error?.message || error)); console.error('[PACS] selectSeries error:', error); return false }
-  finally { if (seriesToken === seriesGeneration && !unmounted) loading.value = false }
+    return seriesToken === seriesGeneration && studyToken === studyRequestGeneration && !unmounted;
+  } catch (error: any) {
+    if (seriesToken !== seriesGeneration || unmounted) return false;
+    disposeViewport();
+    statusText.value = "序列加载失败";
+    HsMessage.error("序列加载失败：" + (error?.message || error));
+    console.error("[PACS] selectSeries error:", error);
+    return false;
+  } finally {
+    if (seriesToken === seriesGeneration && !unmounted) loading.value = false;
+  }
 }
-const toArray = (value: any) => Array.isArray(value) ? value : value == null ? [] : [value]
+const toArray = (value: any) => (Array.isArray(value) ? value : value == null ? [] : [value]);
 function readWindowPresets() {
-  windowPresets.value = []
-  const firstImageId = imageIds[0]
-  if (!firstImageId) { windowPresets.value = [...CT_WINDOW_PRESETS]; currentWindowIndex.value = '0'; return }
-  const voi = metaData.get('voiLutModule', firstImageId) as any; const centers = toArray(voi?.windowCenter); const widths = toArray(voi?.windowWidth); const count = Math.min(centers.length, widths.length)
-  for (let index = 0; index < count; index++) { const center = Number(centers[index]); const width = Number(widths[index]); if (Number.isFinite(center) && Number.isFinite(width) && width > 0) windowPresets.value.push({ label: `WL ${center} / WW ${width}`, center, width }) }
-  if (!windowPresets.value.length) windowPresets.value = [...CT_WINDOW_PRESETS]
-  currentWindowIndex.value = '0'
+  windowPresets.value = [];
+  const firstImageId = imageIds[0];
+  if (!firstImageId) {
+    windowPresets.value = [...CT_WINDOW_PRESETS];
+    currentWindowIndex.value = "0";
+    return;
+  }
+  const voi = metaData.get("voiLutModule", firstImageId) as any;
+  const centers = toArray(voi?.windowCenter);
+  const widths = toArray(voi?.windowWidth);
+  const count = Math.min(centers.length, widths.length);
+  for (let index = 0; index < count; index++) {
+    const center = Number(centers[index]);
+    const width = Number(widths[index]);
+    if (Number.isFinite(center) && Number.isFinite(width) && width > 0)
+      windowPresets.value.push({ label: `WL ${center} / WW ${width}`, center, width });
+  }
+  if (!windowPresets.value.length) windowPresets.value = [...CT_WINDOW_PRESETS];
+  currentWindowIndex.value = "0";
 }
 function applyWindow(index: number | string, mode: ViewerMode = viewerMode.value) {
-  const preset = windowPresets.value[Number(index)]; currentWindowIndex.value = String(index)
-  if (!preset) return
-  const voiRange = { lower: preset.center - preset.width / 2, upper: preset.center + preset.width / 2 }
-  viewports.forEach((viewport) => { if (mode === 'stack' || mode === 'cine') (viewport as csTypes.IStackViewport).setProperties({ voiRange }); else (viewport as csTypes.IBaseVolumeViewport).setProperties({ voiRange }); viewport.render() })
+  const preset = windowPresets.value[Number(index)];
+  currentWindowIndex.value = String(index);
+  if (!preset) return;
+  const voiRange = { lower: preset.center - preset.width / 2, upper: preset.center + preset.width / 2 };
+  viewports.forEach((viewport) => {
+    if (mode === "stack" || mode === "cine") (viewport as csTypes.IStackViewport).setProperties({ voiRange });
+    else (viewport as csTypes.IBaseVolumeViewport).setProperties({ voiRange });
+    viewport.render();
+  });
 }
-function refreshAnnotationCount() { annotationCount.value = annotation.state.getAllAnnotations().filter((item) => ANNOTATION_TOOL_NAMES.has(item.metadata?.toolName || '')).length }
+function refreshAnnotationCount() {
+  annotationCount.value = annotation.state.getAllAnnotations().filter((item) => ANNOTATION_TOOL_NAMES.has(item.metadata?.toolName || "")).length;
+}
 function setAnnotationToolsBusy(busy: boolean) {
-  if (!toolGroup) return
-  if (busy) availableTools.value.forEach((tool) => toolGroup!.setToolPassive(tool.toolName, { removeAllBindings: true }))
-  else configureToolGroup(viewerMode.value)
+  if (!toolGroup) return;
+  if (busy) availableTools.value.forEach((tool) => toolGroup!.setToolPassive(tool.toolName, { removeAllBindings: true }));
+  else configureToolGroup(viewerMode.value);
 }
 async function reloadAnnotations() {
-  const requestToken = ++annotationRequestGeneration
-  const studyUid = currentStudyUid.value
-  const seriesToken = seriesGeneration
-  const viewportToken = viewportGeneration
-  if (!studyUid || (viewerMode.value !== 'stack' && viewerMode.value !== 'cine')) return
+  const requestToken = ++annotationRequestGeneration;
+  const studyUid = currentStudyUid.value;
+  const seriesToken = seriesGeneration;
+  const viewportToken = viewportGeneration;
+  if (!studyUid || (viewerMode.value !== "stack" && viewerMode.value !== "cine")) return;
   try {
-    const records = await pacsStore.getAnnotations(studyUid)
-    if (requestToken !== annotationRequestGeneration || studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return
-    const element = viewportElements.get(activeViewportId.value)
-    if (!element) return
-    const payloads: any[] = []
+    const records = await pacsStore.getAnnotations(studyUid);
+    if (
+      requestToken !== annotationRequestGeneration ||
+      studyUid !== currentStudyUid.value ||
+      seriesToken !== seriesGeneration ||
+      viewportToken !== viewportGeneration ||
+      unmounted
+    )
+      return;
+    const element = viewportElements.get(activeViewportId.value);
+    if (!element) return;
+    const payloads: any[] = [];
     records.forEach((record, index) => {
-      if (!record.sopUid || !record.payload || typeof record.payload !== 'object') { console.warn('[PACS] 跳过无效批注记录:', index); return }
+      if (!record.sopUid || !record.payload || typeof record.payload !== "object") {
+        console.warn("[PACS] 跳过无效批注记录:", index);
+        return;
+      }
       try {
-        const payload = JSON.parse(JSON.stringify(record.payload))
-        payload.metadata = { ...(payload.metadata || {}), referencedImageId: buildImageId(studyUid, record.sopUid) }
-        payloads.push(payload)
-      } catch (error) { console.warn('[PACS] 跳过无法解析的批注记录:', index, error) }
-    })
-    suppressAnnotationEvents = true
+        const payload = JSON.parse(JSON.stringify(record.payload));
+        payload.metadata = { ...(payload.metadata || {}), referencedImageId: buildImageId(studyUid, record.sopUid) };
+        payloads.push(payload);
+      } catch (error) {
+        console.warn("[PACS] 跳过无法解析的批注记录:", index, error);
+      }
+    });
+    suppressAnnotationEvents = true;
     try {
-      annotation.state.removeAllAnnotations()
+      annotation.state.removeAllAnnotations();
       payloads.forEach((payload) => {
-        try { annotation.state.addAnnotation(payload, element) } catch (error) { console.warn('[PACS] 恢复批注失败:', error) }
-      })
-    } finally { suppressAnnotationEvents = false }
-    annotationsDirty = false
-    annotation.state.getAllAnnotations().forEach((item) => { if (item.annotationUID) annotation.visibility.setAnnotationVisibility(item.annotationUID, annotationsVisible.value) })
-    refreshAnnotationCount(); renderViewports()
-  } catch (error: any) { if (requestToken === annotationRequestGeneration) console.warn('[PACS] 加载批注失败:', error) }
+        try {
+          annotation.state.addAnnotation(payload, element);
+        } catch (error) {
+          console.warn("[PACS] 恢复批注失败:", error);
+        }
+      });
+    } finally {
+      suppressAnnotationEvents = false;
+    }
+    annotationsDirty = false;
+    annotation.state.getAllAnnotations().forEach((item) => {
+      if (item.annotationUID) annotation.visibility.setAnnotationVisibility(item.annotationUID, annotationsVisible.value);
+    });
+    refreshAnnotationCount();
+    renderViewports();
+  } catch (error: any) {
+    if (requestToken === annotationRequestGeneration) console.warn("[PACS] 加载批注失败:", error);
+  }
 }
 async function saveAnnotations() {
-  if (!canWrite.value || saving.value) return
-  if (viewerMode.value !== 'stack' && viewerMode.value !== 'cine') { HsMessage.info('请切换到 STACK 模式保存与具体影像关联的批注'); return }
-  const studyUid = currentStudyUid.value
-  const seriesToken = seriesGeneration
-  const viewportToken = viewportGeneration
-  const mutationToken = annotationMutationGeneration
-  saving.value = true; setAnnotationToolsBusy(true)
+  if (!canWrite.value || saving.value) return;
+  if (viewerMode.value !== "stack" && viewerMode.value !== "cine") {
+    HsMessage.info("请切换到 STACK 模式保存与具体影像关联的批注");
+    return;
+  }
+  const studyUid = currentStudyUid.value;
+  const seriesToken = seriesGeneration;
+  const viewportToken = viewportGeneration;
+  const mutationToken = annotationMutationGeneration;
+  saving.value = true;
+  setAnnotationToolsBusy(true);
   try {
-    const records = ((annotation.state.getAllAnnotations() || []) as any[]).map((item) => ({ annotationUID: item.annotationUID, studyUid, sopUid: (item.metadata?.referencedImageId ? imageIdToSop[item.metadata.referencedImageId] : '') || '', toolName: item.metadata?.toolName, payload: JSON.parse(JSON.stringify(item)) })).filter((record) => record.sopUid && record.annotationUID)
-    if (!records.length) { HsMessage.info('当前没有可保存到影像的批注'); return }
-    await pacsStore.saveAnnotations(records)
-    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return
-    if (mutationToken === annotationMutationGeneration) annotationsDirty = false
-    refreshAnnotationCount(); HsMessage.success(`已保存 ${records.length} 条批注`)
-  } catch (error: any) { HsMessage.error('保存失败：' + (error?.message || error)) }
-  finally { saving.value = false; if (!unmounted) setAnnotationToolsBusy(false) }
+    const records = ((annotation.state.getAllAnnotations() || []) as any[])
+      .map((item) => ({
+        annotationUID: item.annotationUID,
+        studyUid,
+        sopUid: (item.metadata?.referencedImageId ? imageIdToSop[item.metadata.referencedImageId] : "") || "",
+        toolName: item.metadata?.toolName,
+        payload: JSON.parse(JSON.stringify(item))
+      }))
+      .filter((record) => record.sopUid && record.annotationUID);
+    if (!records.length) {
+      HsMessage.info("当前没有可保存到影像的批注");
+      return;
+    }
+    await pacsStore.saveAnnotations(records);
+    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return;
+    if (mutationToken === annotationMutationGeneration) annotationsDirty = false;
+    refreshAnnotationCount();
+    HsMessage.success(`已保存 ${records.length} 条批注`);
+  } catch (error: any) {
+    HsMessage.error("保存失败：" + (error?.message || error));
+  } finally {
+    saving.value = false;
+    if (!unmounted) setAnnotationToolsBusy(false);
+  }
 }
 async function clearAnnotations() {
-  if (!canWrite.value || saving.value || !currentStudyUid.value) return
-  const studyUid = currentStudyUid.value
-  const seriesToken = seriesGeneration
-  const viewportToken = viewportGeneration
-  const mutationToken = annotationMutationGeneration
+  if (!canWrite.value || saving.value || !currentStudyUid.value) return;
+  const studyUid = currentStudyUid.value;
+  const seriesToken = seriesGeneration;
+  const viewportToken = viewportGeneration;
+  const mutationToken = annotationMutationGeneration;
   try {
-    await HsMessageBox.confirm('确定清空当前检查的全部批注？此操作不可撤销。', '清空批注', { type: 'warning' })
-    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration) return
-    saving.value = true; setAnnotationToolsBusy(true)
-    await pacsStore.clearAnnotations(studyUid)
-    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return
-    suppressAnnotationEvents = true
-    try { annotation.state.removeAllAnnotations() } finally { suppressAnnotationEvents = false }
-    if (mutationToken === annotationMutationGeneration) annotationsDirty = false
-    refreshAnnotationCount(); renderViewports(); HsMessage.success('批注已清空')
-  } catch (error: any) { if (error !== 'cancel') HsMessage.error('清空批注失败：' + (error?.message || error)) }
-  finally { saving.value = false; if (!unmounted) setAnnotationToolsBusy(false) }
+    await HsMessageBox.confirm("确定清空当前检查的全部批注？此操作不可撤销。", "清空批注", { type: "warning" });
+    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration) return;
+    saving.value = true;
+    setAnnotationToolsBusy(true);
+    await pacsStore.clearAnnotations(studyUid);
+    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return;
+    suppressAnnotationEvents = true;
+    try {
+      annotation.state.removeAllAnnotations();
+    } finally {
+      suppressAnnotationEvents = false;
+    }
+    if (mutationToken === annotationMutationGeneration) annotationsDirty = false;
+    refreshAnnotationCount();
+    renderViewports();
+    HsMessage.success("批注已清空");
+  } catch (error: any) {
+    if (error !== "cancel") HsMessage.error("清空批注失败：" + (error?.message || error));
+  } finally {
+    saving.value = false;
+    if (!unmounted) setAnnotationToolsBusy(false);
+  }
 }
 async function deleteSelectedAnnotation() {
-  if (!canWrite.value || saving.value) return
-  const selected = annotation.selection.getAnnotationsSelected()
-  if (!selected.length) { HsMessage.info('请先选择要删除的批注'); return }
-  const studyUid = currentStudyUid.value
-  const seriesToken = seriesGeneration
-  const viewportToken = viewportGeneration
-  saving.value = true; setAnnotationToolsBusy(true)
+  if (!canWrite.value || saving.value) return;
+  const selected = annotation.selection.getAnnotationsSelected();
+  if (!selected.length) {
+    HsMessage.info("请先选择要删除的批注");
+    return;
+  }
+  const studyUid = currentStudyUid.value;
+  const seriesToken = seriesGeneration;
+  const viewportToken = viewportGeneration;
+  saving.value = true;
+  setAnnotationToolsBusy(true);
   try {
-    const results = await Promise.allSettled(selected.map((uid) => pacsStore.deleteAnnotation(uid)))
-    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return
-    const removed = results.flatMap((result, index) => result.status === 'fulfilled' ? [selected[index]!] : [])
-    suppressAnnotationEvents = true
-    try { removed.forEach((uid) => annotation.state.removeAnnotation(uid)) } finally { suppressAnnotationEvents = false }
-    refreshAnnotationCount(); renderViewports()
-    const failed = results.length - removed.length
-    if (failed) HsMessage.warning(`已删除 ${removed.length} 条批注，${failed} 条删除失败`)
-    else HsMessage.success(`已删除 ${removed.length} 条批注`)
-  } catch (error: any) { HsMessage.error('删除批注失败：' + (error?.message || error)) }
-  finally { saving.value = false; if (!unmounted) setAnnotationToolsBusy(false) }
+    const results = await Promise.allSettled(selected.map((uid) => pacsStore.deleteAnnotation(uid)));
+    if (studyUid !== currentStudyUid.value || seriesToken !== seriesGeneration || viewportToken !== viewportGeneration || unmounted) return;
+    const removed = results.flatMap((result, index) => (result.status === "fulfilled" ? [selected[index]!] : []));
+    suppressAnnotationEvents = true;
+    try {
+      removed.forEach((uid) => annotation.state.removeAnnotation(uid));
+    } finally {
+      suppressAnnotationEvents = false;
+    }
+    refreshAnnotationCount();
+    renderViewports();
+    const failed = results.length - removed.length;
+    if (failed) HsMessage.warning(`已删除 ${removed.length} 条批注，${failed} 条删除失败`);
+    else HsMessage.success(`已删除 ${removed.length} 条批注`);
+  } catch (error: any) {
+    HsMessage.error("删除批注失败：" + (error?.message || error));
+  } finally {
+    saving.value = false;
+    if (!unmounted) setAnnotationToolsBusy(false);
+  }
 }
-function renderViewports() { viewports.forEach((viewport) => viewport.render()) }
-function resetView() { viewports.forEach((viewport) => { viewport.resetCamera(); viewport.setCamera({ flipHorizontal: false }) }); mirror.value = false; applyWindow(0); renderViewports(); updateViewportReadout() }
-function rotateView() { const viewport = getActiveViewport(); if (!viewport || viewerMode.value === '3d') return; viewport.setCamera({ rotation: ((viewport.getCamera()?.rotation || 0) + Math.PI / 2) % (Math.PI * 2) }); viewport.render() }
-function toggleInvert() { invert.value = !invert.value; viewports.forEach((viewport) => { viewport.setProperties({ invert: invert.value }); viewport.render() }) }
-function toggleMirror() { mirror.value = !mirror.value; viewports.forEach((viewport) => { viewport.setCamera({ flipHorizontal: mirror.value }); viewport.render() }); updateViewportReadout() }
-function toggleAnnotations() { annotationsVisible.value = !annotationsVisible.value; annotation.state.getAllAnnotations().forEach((item) => { if (item.annotationUID) annotation.visibility.setAnnotationVisibility(item.annotationUID, annotationsVisible.value) }); renderViewports() }
-function toggleScale() { scaleVisible.value = !scaleVisible.value; if (scaleVisible.value) toolGroup?.setToolPassive(ScaleOverlayTool.toolName); else toolGroup?.setToolDisabled(ScaleOverlayTool.toolName); renderViewports() }
+function renderViewports() {
+  viewports.forEach((viewport) => viewport.render());
+}
+function resetView() {
+  viewports.forEach((viewport) => {
+    if (viewerMode.value === "3d") {
+      applyVolumeObliqueCamera(viewport as csTypes.IVolumeViewport);
+      return;
+    }
+    viewport.resetCamera();
+    viewport.setCamera({ flipHorizontal: false });
+  });
+  mirror.value = false;
+  applyWindow(0);
+  renderViewports();
+  updateViewportReadout();
+}
+// 绕 viewUp 轴旋转相机位置：罗德里格公式，用于 3D 下按钮式换角度观察
+function rotateVolumeCamera(viewport: csTypes.IVolumeViewport, angle: number) {
+  const camera = viewport.getCamera();
+  const focalPoint: [number, number, number] = [camera.focalPoint?.[0] ?? 0, camera.focalPoint?.[1] ?? 0, camera.focalPoint?.[2] ?? 0];
+  const position: [number, number, number] = [
+    camera.position?.[0] ?? focalPoint[0],
+    camera.position?.[1] ?? focalPoint[1],
+    camera.position?.[2] ?? focalPoint[2]
+  ];
+  const [ux, uy, uz] = camera.viewUp ?? [0, 0, 1];
+  const vx = position[0] - focalPoint[0];
+  const vy = position[1] - focalPoint[1];
+  const vz = position[2] - focalPoint[2];
+  const cosAngle = Math.cos(angle);
+  const sinAngle = Math.sin(angle);
+  const dot = vx * ux + vy * uy + vz * uz;
+  const crossX = uy * vz - uz * vy;
+  const crossY = uz * vx - ux * vz;
+  const crossZ = ux * vy - uy * vx;
+  const rotated: [number, number, number] = [
+    focalPoint[0] + vx * cosAngle + crossX * sinAngle + ux * dot * (1 - cosAngle),
+    focalPoint[1] + vy * cosAngle + crossY * sinAngle + uy * dot * (1 - cosAngle),
+    focalPoint[2] + vz * cosAngle + crossZ * sinAngle + uz * dot * (1 - cosAngle)
+  ];
+  viewport.setCamera({ position: rotated, focalPoint, viewUp: [ux, uy, uz], parallelScale: camera.parallelScale });
+  viewport.render();
+}
+function rotateView() {
+  const viewport = getActiveViewport();
+  if (!viewport) return;
+  if (viewerMode.value === "3d") {
+    rotateVolumeCamera(viewport as csTypes.IVolumeViewport, Math.PI / 8);
+    return;
+  }
+  viewport.setCamera({ rotation: ((viewport.getCamera()?.rotation || 0) + Math.PI / 2) % (Math.PI * 2) });
+  viewport.render();
+}
+function toggleInvert() {
+  invert.value = !invert.value;
+  viewports.forEach((viewport) => {
+    viewport.setProperties({ invert: invert.value });
+    viewport.render();
+  });
+}
+function toggleMirror() {
+  mirror.value = !mirror.value;
+  viewports.forEach((viewport) => {
+    viewport.setCamera({ flipHorizontal: mirror.value });
+    viewport.render();
+  });
+  updateViewportReadout();
+}
+function toggleAnnotations() {
+  annotationsVisible.value = !annotationsVisible.value;
+  annotation.state.getAllAnnotations().forEach((item) => {
+    if (item.annotationUID) annotation.visibility.setAnnotationVisibility(item.annotationUID, annotationsVisible.value);
+  });
+  renderViewports();
+}
+function toggleScale() {
+  scaleVisible.value = !scaleVisible.value;
+  if (scaleVisible.value) toolGroup?.setToolPassive(ScaleOverlayTool.toolName);
+  else toolGroup?.setToolDisabled(ScaleOverlayTool.toolName);
+  renderViewports();
+}
 function captureViewport() {
-  const viewport = getActiveViewport(); if (!viewport) return
-  viewport.canvas.toBlob((blob) => { if (!blob) { HsMessage.error('影像截图生成失败'); return }; Utils.downloadFile(blob, `pacs-${currentStudyUid.value}-${currentSeriesUid.value}-${currentSlice.value}.png`); HsMessage.success('影像截图已保存') }, 'image/png')
+  const viewport = getActiveViewport();
+  if (!viewport) return;
+  viewport.canvas.toBlob((blob) => {
+    if (!blob) {
+      HsMessage.error("影像截图生成失败");
+      return;
+    }
+    Utils.downloadFile(blob, `pacs-${currentStudyUid.value}-${currentSeriesUid.value}-${currentSlice.value}.png`);
+    HsMessage.success("影像截图已保存");
+  }, "image/png");
 }
 async function copyViewport() {
-  const viewport = getActiveViewport()
-  if (!viewport || !navigator.clipboard || typeof ClipboardItem === 'undefined') { HsMessage.warning('当前浏览器不支持复制影像到剪贴板'); return }
-  try { const blob = await new Promise<Blob | null>((resolve) => viewport.canvas.toBlob(resolve, 'image/png')); if (!blob) throw new Error('影像截图生成失败'); await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); HsMessage.success('当前影像已复制') }
-  catch (error: any) { HsMessage.error('复制影像失败：' + (error?.message || error)) }
+  const viewport = getActiveViewport();
+  if (!viewport || !navigator.clipboard || typeof ClipboardItem === "undefined") {
+    HsMessage.warning("当前浏览器不支持复制影像到剪贴板");
+    return;
+  }
+  try {
+    const blob = await new Promise<Blob | null>((resolve) => viewport.canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("影像截图生成失败");
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+    HsMessage.success("当前影像已复制");
+  } catch (error: any) {
+    HsMessage.error("复制影像失败：" + (error?.message || error));
+  }
 }
 async function handleToolAction(action: ToolPanelAction) {
   const actions: Partial<Record<ToolPanelAction, () => void | Promise<void>>> = {
-    reset: resetView, rotate: rotateView, invert: toggleInvert, mirror: toggleMirror, capture: captureViewport, copy: copyViewport,
-    save: saveAnnotations, reload: reloadAnnotations, clear: clearAnnotations, delete: deleteSelectedAnnotation,
-    'fit-window': () => { viewports.forEach((viewport) => viewport.resetCamera()); updateViewportReadout() },
-    'fit-image': () => { const viewport = getActiveViewport(); if (viewport) viewport.setCamera({ scale: (viewport.getCamera()?.scale || 1) * 1.25 }); updateViewportReadout() }, annotations: toggleAnnotations, scale: toggleScale,
-    report: () => { reportStudyUid.value = currentStudyUid.value; showReport.value = true }, exit: () => { void router.push('/admin/student') },
-    'toggle-cine': toggleCine, 'first-frame': () => goToSlice(0), 'previous-frame': () => stepCine(-1), 'next-frame': () => stepCine(1), 'last-frame': () => goToSlice(totalSlices.value - 1),
-  }
-  await actions[action]?.()
+    reset: resetView,
+    rotate: rotateView,
+    invert: toggleInvert,
+    mirror: toggleMirror,
+    capture: captureViewport,
+    copy: copyViewport,
+    save: saveAnnotations,
+    reload: reloadAnnotations,
+    clear: clearAnnotations,
+    delete: deleteSelectedAnnotation,
+    "fit-window": () => {
+      viewports.forEach((viewport) => viewport.resetCamera());
+      updateViewportReadout();
+    },
+    "fit-image": () => {
+      const viewport = getActiveViewport();
+      if (viewport) viewport.setCamera({ scale: (viewport.getCamera()?.scale || 1) * 1.25 });
+      updateViewportReadout();
+    },
+    annotations: toggleAnnotations,
+    scale: toggleScale,
+    report: () => {
+      reportStudyUid.value = currentStudyUid.value;
+      showReport.value = true;
+    },
+    exit: () => {
+      void router.push("/admin/student");
+    },
+    "toggle-cine": toggleCine,
+    "first-frame": () => goToSlice(0),
+    "previous-frame": () => stepCine(-1),
+    "next-frame": () => stepCine(1),
+    "last-frame": () => goToSlice(totalSlices.value - 1)
+  };
+  await actions[action]?.();
 }
 async function refreshDicomObjects() {
-  if (!currentStudyUid.value) return
-  const requestToken = ++dicomObjectsRequestGeneration; const studyUid = currentStudyUid.value
-  try { const objects = await pacsStore.getDicomAnnotationObjects(studyUid); if (requestToken !== dicomObjectsRequestGeneration || studyUid !== currentStudyUid.value || unmounted) return; dicomAnnotationObjects.value = objects }
-  catch (error: any) { if (requestToken !== dicomObjectsRequestGeneration || studyUid !== currentStudyUid.value || unmounted) return; dicomAnnotationObjects.value = []; console.warn('[PACS] 加载 DICOM 标准对象失败:', error) }
+  if (!currentStudyUid.value) return;
+  const requestToken = ++dicomObjectsRequestGeneration;
+  const studyUid = currentStudyUid.value;
+  try {
+    const objects = await pacsStore.getDicomAnnotationObjects(studyUid);
+    if (requestToken !== dicomObjectsRequestGeneration || studyUid !== currentStudyUid.value || unmounted) return;
+    dicomAnnotationObjects.value = objects;
+  } catch (error: any) {
+    if (requestToken !== dicomObjectsRequestGeneration || studyUid !== currentStudyUid.value || unmounted) return;
+    dicomAnnotationObjects.value = [];
+    console.warn("[PACS] 加载 DICOM 标准对象失败:", error);
+  }
 }
 async function exportDicom(command: string) {
-  if (!canWrite.value || !currentStudyUid.value || exportingDicom.value) return
-  const [format, scope] = command.split(':') as [DicomAnnotationFormat, 'study' | 'instance']
-  if (scope === 'instance' && !dicomExportSopUid.value) dicomExportSopUid.value = dicomInstanceOptions.value[0]?.sopInstanceUid || ''
-  if (scope === 'instance' && !dicomExportSopUid.value) { HsMessage.warning('当前检查没有可导出的实例'); return }
-  exportingDicom.value = true; const studyUid = currentStudyUid.value
-  try { await pacsStore.exportDicomAnnotations(studyUid, { format, sopUid: scope === 'instance' ? dicomExportSopUid.value : undefined }); HsMessage.success('DICOM 批注已导出'); if (studyUid === currentStudyUid.value) await refreshDicomObjects() }
-  catch (error: any) { HsMessage.error('DICOM 导出失败：' + (error?.message || error)) }
-  finally { exportingDicom.value = false }
+  if (!canWrite.value || !currentStudyUid.value || exportingDicom.value) return;
+  const [format, scope] = command.split(":") as [DicomAnnotationFormat, "study" | "instance"];
+  if (scope === "instance" && !dicomExportSopUid.value) dicomExportSopUid.value = dicomInstanceOptions.value[0]?.sopInstanceUid || "";
+  if (scope === "instance" && !dicomExportSopUid.value) {
+    HsMessage.warning("当前检查没有可导出的实例");
+    return;
+  }
+  exportingDicom.value = true;
+  const studyUid = currentStudyUid.value;
+  try {
+    await pacsStore.exportDicomAnnotations(studyUid, { format, sopUid: scope === "instance" ? dicomExportSopUid.value : undefined });
+    HsMessage.success("DICOM 批注已导出");
+    if (studyUid === currentStudyUid.value) await refreshDicomObjects();
+  } catch (error: any) {
+    HsMessage.error("DICOM 导出失败：" + (error?.message || error));
+  } finally {
+    exportingDicom.value = false;
+  }
 }
 async function onDicomFileChange(event: Event) {
-  const input = event.target as HTMLInputElement; const file = input.files?.[0]; input.value = ''
-  if (!file || !canIngest.value || !currentStudyUid.value || importingDicom.value) return
-  importingDicom.value = true; const studyUid = currentStudyUid.value
-  try { await pacsStore.importDicomAnnotations(studyUid, file); HsMessage.success('DICOM 批注导入成功'); if (studyUid === currentStudyUid.value) await Promise.all([reloadAnnotations(), refreshDicomObjects()]) }
-  catch (error: any) { HsMessage.error('DICOM 导入失败：' + (error?.message || error)) }
-  finally { importingDicom.value = false }
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file || !canIngest.value || !currentStudyUid.value || importingDicom.value) return;
+  importingDicom.value = true;
+  const studyUid = currentStudyUid.value;
+  try {
+    await pacsStore.importDicomAnnotations(studyUid, file);
+    HsMessage.success("DICOM 批注导入成功");
+    if (studyUid === currentStudyUid.value) await Promise.all([reloadAnnotations(), refreshDicomObjects()]);
+  } catch (error: any) {
+    HsMessage.error("DICOM 导入失败：" + (error?.message || error));
+  } finally {
+    importingDicom.value = false;
+  }
 }
-function exitViewer() { void router.push('/admin/student') }
+function exitViewer() {
+  void router.push("/admin/student");
+}
 onMounted(async () => {
-  previousBodyOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden'
-  try { const userInfo = await Utils.systemStore.get('userInfo'); if (unmounted) return; userRole.value = userInfo?.role || ''; currentUserId.value = userInfo?.id ?? null; await setupViewer(); await loadInitialStudy() }
-  catch (error: any) { if (unmounted) return; loading.value = false; statusText.value = '初始化失败'; HsMessage.error('阅片器初始化失败：' + (error?.message || error)); console.error('[PACS] setup error:', error) }
-})
+  previousBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
+  try {
+    const userInfo = await Utils.systemStore.get("userInfo");
+    if (unmounted) return;
+    userRole.value = userInfo?.role || "";
+    currentUserId.value = userInfo?.id ?? null;
+    await setupViewer();
+    await loadInitialStudy();
+  } catch (error: any) {
+    if (unmounted) return;
+    loading.value = false;
+    statusText.value = "初始化失败";
+    HsMessage.error("阅片器初始化失败：" + (error?.message || error));
+    console.error("[PACS] setup error:", error);
+  }
+});
 onBeforeUnmount(() => {
-  unmounted = true; studyRequestGeneration++; studyListRequestGeneration++; seriesGeneration++; viewportGeneration++; annotationRequestGeneration++; dicomObjectsRequestGeneration++
-  removeAnnotationListeners(); stopCine(); releaseVolume(); disposeViewport(); ToolGroupManager.destroyToolGroup(TOOL_GROUP_ID); toolGroup = null; renderingEngine?.destroy(); renderingEngine = null
-  suppressAnnotationEvents = true
-  try { annotation.state.removeAllAnnotations() } finally { suppressAnnotationEvents = false }
-  pacsStore.clearPreviewCache(); document.body.style.overflow = previousBodyOverflow
-})
+  unmounted = true;
+  studyRequestGeneration++;
+  studyListRequestGeneration++;
+  seriesGeneration++;
+  viewportGeneration++;
+  annotationRequestGeneration++;
+  dicomObjectsRequestGeneration++;
+  removeAnnotationListeners();
+  teardownViewerResizeObserver();
+  stopCine();
+  releaseVolume();
+  disposeViewport();
+  ToolGroupManager.destroyToolGroup(TOOL_GROUP_ID);
+  toolGroup = null;
+  renderingEngine?.destroy();
+  renderingEngine = null;
+  suppressAnnotationEvents = true;
+  try {
+    annotation.state.removeAllAnnotations();
+  } finally {
+    suppressAnnotationEvents = false;
+  }
+  pacsStore.clearPreviewCache();
+  document.body.style.overflow = previousBodyOverflow;
+});
 </script>
 
 <style scoped>
-.pacs-workspace { position: fixed; inset: 0; z-index: 2000; display: grid; grid-template-columns: 248px minmax(0, 1fr) 292px; width: 100vw; height: 100vh; overflow: hidden; color: #d5d9df; background: #0c0f13; font-family: 'Microsoft YaHei', 'PingFang SC', sans-serif; font-size: 12px; }
-.pacs-workspace.tools-collapsed { grid-template-columns: 248px minmax(0, 1fr) 42px; }
-.study-sidebar, .tool-sidebar { min-width: 0; min-height: 0; overflow: hidden; }
-.viewer-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #000; }
-.viewer-topbar { display: flex; flex: 0 0 48px; align-items: center; gap: 14px; min-width: 0; padding: 0 12px; border-bottom: 1px solid #2a3038; background: #181c22; }
-.brand-block, .patient-block, .topbar-series, .topbar-actions { display: flex; align-items: center; }
-.brand-block { flex: 0 0 auto; gap: 8px; }
-.brand-mark { display: inline-flex; align-items: center; justify-content: center; width: 29px; height: 29px; border: 1px solid #72532e; border-radius: 4px; color: #f0a64a; background: #2b241c; }
-.brand-block > div { display: flex; flex-direction: column; gap: 1px; }
-.brand-block strong { color: #eef1f5; font-size: 13px; }
-.brand-block span:not(.brand-mark) { color: #7f8995; font-size: 10px; }
-.patient-block { flex: 1; flex-direction: column; align-items: flex-start; min-width: 0; gap: 2px; padding-left: 14px; border-left: 1px solid #343b44; }
-.patient-block strong, .patient-block span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.patient-block strong { color: #e6e9ee; font-size: 12px; }
-.patient-block span { color: #8b949f; }
-.topbar-series { flex: 0 0 auto; gap: 7px; color: #aeb6c0; }
-.topbar-series strong { color: #f0a64a; }
-.series-dot { width: 6px; height: 6px; border-radius: 50%; background: #f0a64a; box-shadow: 0 0 7px #f0a64a66; }
-.topbar-actions { flex: 0 0 auto; gap: 6px; margin-left: auto; }
-.topbar-actions :deep(.el-button) { font-size: 11px; }
-.topbar-actions :deep(.el-button + .el-button) { margin-left: 0; }
-.dicom-file-input { display: none; }
-.mode-notice { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; color: #e2b66d; background: #292217; border-bottom: 1px solid #493b24; font-size: 11px; }
-.viewport-area { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #030405; }
-.viewport-grid { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); width: 100%; height: 100%; gap: 1px; background: #262c33; }
-.viewport-slot { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #000; }
-.viewport-slot.active { box-shadow: inset 0 0 0 1px #b57d35; }
-.viewport-canvas { position: absolute; inset: 0; }
-.viewport-canvas canvas { display: block; width: 100%; height: 100%; }
-.viewport-heading { position: absolute; top: 9px; left: 10px; display: flex; align-items: center; gap: 6px; pointer-events: none; text-shadow: 0 1px 2px #000; }
-.orientation-letter { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; color: #fff; background: #365d75; border-radius: 2px; font-size: 12px; font-weight: 700; }
-.viewport-heading strong { color: #d9e3ea; font-size: 12px; font-weight: 500; }
-.viewport-heading > span:last-child { color: #8e9ca6; font-size: 10px; }
-.viewport-overlay { position: absolute; display: flex; flex-direction: column; gap: 2px; color: #aebbc4; font-size: 10px; line-height: 1.45; pointer-events: none; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
-.top-left { top: 34px; left: 10px; }
-.top-right { top: 10px; right: 10px; align-items: flex-end; }
-.bottom-left { bottom: 10px; left: 10px; }
-.bottom-right { right: 10px; bottom: 10px; align-items: flex-end; }
-.bottom-left strong { color: #e6edf2; font-size: 12px; font-variant-numeric: tabular-nums; }
-.active-indicator { position: absolute; top: 0; left: 0; width: 22px; height: 2px; background: #f0a64a; pointer-events: none; }
-.viewer-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 9px; color: #65717d; }
-.viewer-empty strong { color: #aeb6c0; font-size: 14px; }
-.statusbar { display: flex; flex: 0 0 28px; align-items: center; gap: 12px; min-width: 0; padding: 0 10px; border-top: 1px solid #2a3038; color: #8b949f; background: #181c22; font-size: 10px; }
-.statusbar > div { display: flex; align-items: center; gap: 11px; min-width: 0; white-space: nowrap; }
-.statusbar > div:first-child { flex: 1; }
-.statusbar > div:last-child { justify-content: flex-end; }
-.statusbar .mouse-hints { color: #697581; }
-.statusbar i { width: 1px; height: 11px; background: #343b44; }
-.status-dot { width: 5px; height: 5px; border-radius: 50%; background: #67c23a; }
-.status-dot.busy { background: #e6a23c; animation: pulse 1s infinite; }
-@keyframes pulse { 50% { opacity: .35; } }
-@media (max-width: 1200px) { .pacs-workspace { grid-template-columns: 220px minmax(0, 1fr) 270px; } .pacs-workspace.tools-collapsed { grid-template-columns: 220px minmax(0, 1fr) 42px; } .topbar-series span:last-child, .mouse-hints { display: none; } }
-@media (max-width: 960px) { .pacs-workspace { grid-template-columns: 190px minmax(0, 1fr) 240px; } .pacs-workspace.tools-collapsed { grid-template-columns: 190px minmax(0, 1fr) 42px; } .brand-block > div, .patient-block span, .topbar-series, .statusbar > div:last-child span:not(:first-child) { display: none; } .topbar-actions :deep(.el-button) { padding: 5px 7px; } }
+.pacs-workspace {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 360px;
+  grid-template-rows: minmax(0, 1fr) 20px;
+  grid-template-areas:
+    "study viewer tools"
+    "status viewer tools";
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  color: #dfe4ea;
+  background: #1b2027;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-size: 12px;
+}
+
+.pacs-workspace.tools-collapsed {
+  grid-template-columns: 236px minmax(0, 1fr) 40px;
+}
+
+.study-sidebar {
+  grid-area: study;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tool-sidebar {
+  grid-area: tools;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.viewer-column {
+  grid-area: viewer;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #000;
+}
+
+.viewport-area {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #05070a;
+}
+
+.floating-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 4px;
+  background: rgb(24 30 38 / 82%);
+  backdrop-filter: blur(3px);
+}
+
+.float-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #cfd8e2;
+  cursor: pointer;
+}
+
+.float-button:hover:not(:disabled) {
+  background: #2f7bd4;
+  color: #ffffff;
+}
+
+.float-button:disabled {
+  color: #64707d;
+  cursor: not-allowed;
+}
+
+.float-button:focus-visible {
+  outline: 1px solid #ff9f1a;
+  outline-offset: 1px;
+}
+
+.float-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: rgb(255 255 255 / 16%);
+}
+
+.dicom-file-input {
+  display: none;
+}
+
+.mode-notice {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  max-width: calc(100% - 220px);
+  padding: 3px 8px;
+  border: 1px solid #6b5423;
+  border-radius: 3px;
+  background: rgb(41 34 23 / 92%);
+  color: #e2b66d;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.viewport-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows), minmax(0, 1fr));
+  width: 100%;
+  height: 100%;
+  gap: 1px;
+  background: #2a323c;
+}
+
+.viewport-slot {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.viewport-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.viewport-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.active-frame {
+  position: absolute;
+  inset: 0;
+  border: 1px dashed #ff9f1a;
+  pointer-events: none;
+}
+
+.active-frame::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  background: #ff9f1a;
+  content: "";
+}
+
+.vp-corner {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  color: #b9c4cf;
+  font-size: 10px;
+  line-height: 1.4;
+  pointer-events: none;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 3px #000;
+}
+
+.vp-top-left {
+  top: 14px;
+  left: 8px;
+}
+
+.vp-bottom-left {
+  bottom: 6px;
+  left: 8px;
+}
+
+.vp-bottom-right {
+  right: 8px;
+  bottom: 6px;
+  align-items: flex-end;
+}
+
+.vp-axis {
+  position: absolute;
+  color: #d7e0e8;
+  font-size: 10px;
+  font-weight: 600;
+  pointer-events: none;
+  text-shadow: 0 1px 2px #000;
+}
+
+.vp-axis-top {
+  top: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.vp-axis-left {
+  top: 50%;
+  left: 2px;
+  transform: translateY(-50%);
+}
+
+.vp-axis-right {
+  top: 50%;
+  right: 2px;
+  transform: translateY(-50%);
+}
+
+.viewer-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  color: #5f6c7a;
+}
+
+.viewer-empty strong {
+  color: #aeb6c0;
+  font-size: 14px;
+}
+
+.statusbar {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
+  border-top: 1px solid #46505d;
+  background: #2a313b;
+  color: #7e8a98;
+  font-size: 9px;
+}
+
+.status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-trail {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: #98a3b0;
+}
+
+.status-dot {
+  flex: 0 0 auto;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #57ab5a;
+}
+
+.status-dot.busy {
+  background: #e6a23c;
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (max-width: 1360px) {
+  .pacs-workspace {
+    grid-template-columns: 210px minmax(0, 1fr) 300px;
+  }
+
+  .pacs-workspace.tools-collapsed {
+    grid-template-columns: 210px minmax(0, 1fr) 40px;
+  }
+}
+
+@media (max-width: 1080px) {
+  .pacs-workspace {
+    grid-template-columns: 186px minmax(0, 1fr) 260px;
+  }
+
+  .pacs-workspace.tools-collapsed {
+    grid-template-columns: 186px minmax(0, 1fr) 40px;
+  }
+
+  .status-trail {
+    display: none;
+  }
+}
 </style>

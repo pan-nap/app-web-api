@@ -184,8 +184,13 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 ### P4 · 高级功能 — 本地基线完成
 
 - [x] MPR / 3D 重建 / 电影回放（Web 浏览器实际切换、翻帧、播放、循环、暂停验证）
+- [x] 3D 立体视角与画布分辨率修正：进入 3D 由正对轴位改为斜向立体视角（「重置」同步），补 `ResizeObserver` 驱动 `renderingEngine.resize`，修复折叠面板/缩放窗口后画布分辨率不跟随造成的拉伸
+- [x] 体积像素流式加载修复：Cornerstone 5.19 的 `setVolumes` 不再自动触发 `volume.load()`（仅预取首/中/末 3 帧），大序列（如 226 层真实胸部 CT）会长期停留在空白体积，表现为 MPR 均匀灰、3D 黑屏；改为建卷后显式 `load()` 拉全量、`rAF` 节流增量渲染并在 `modeNotice` 展示加载百分比
+- [x] 3D 取景与换角度：初始斜视按体积包围球重算 `parallelScale` 避免长轴裁切；「旋转」按钮在 3D 下按罗德里格公式绕 `viewUp` 步进旋转相机（原先 3D 下直接 return）
+- [x] 真实胸部 CT 联调数据：从 `orthanc.uclouvain.be/demo` 按 `BodyPartExamined=CHEST` 拉取 226 层 CT（Thorax^1WB_PETCT），经 REST `POST /instances` 导入本地 Orthanc，验证 STACK/MPR/3D 三模式
 - [x] 全窗口诊断工作区重构：检查/序列浏览、双/四视口 MPR、活动视口读数、分组工具、报告抽屉与状态栏
 - [x] Cornerstone 多模式生命周期加固：工具绑定清理、请求代次保护、批注脏状态确认、布局回滚与体积安全释放
+- [x] 阅片页 UI 对齐参考工作站：三栏 236/自适应/360、6 列工具宫格、自绘 62 枚 SVG 图标、虚线活动视口与浮动图标条（详见 [`viewer-ui-plan.md`](./viewer-ui-plan.md)）
 - [x] GSPS / SR 标准批注交换（Length/Angle/ROI/Arrow/Bidirectional；导出、UI 导入、幂等与复现验证）
 - [x] 运维基线：`/healthz`、`/readyz`、优雅关闭、备份/恢复工具、Docker/Compose 模板
 - [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc/mini-PACS PNG 预览、失败重试
@@ -390,15 +395,23 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 ```bash
 # 后端（packages/backend）
 npm start                       # node src/index.js（生产/本地）
-npm run dev                     # nodemon 热重载
+npm run dev                     # scripts/dev.js：PACS_BACKEND=orthanc 时自动拉起 Orthanc 再启 nodemon
+npm run dev:nodemon             # 仅后端 nodemon（Orthanc 需自行先起）
+npm run dev:stop                # 收摊：按 3001/8042/4242 找占用 PID 并 taskkill /T /F（POSIX 走 lsof + kill）
 node scripts/migratePacs.js     # 非破坏迁移：建/补 PACS 表（含 pacs_audit_log）
 node scripts/seedPacsUsers.js   # 本地测试角色账号 tech/radio/viewer（密码 123456）
 npm test                        # 全部测试（禁止用于本地影像库；请只跑目标测试文件）
 node test-runner.js __tests__/security.test.js   # 仅跑隔离安全测试（推荐，不碰影像）
 
 # Orthanc 内核（packages/backend/orthanc，免安装）
+# npm run dev 已在 PACS_BACKEND=orthanc 且 ORTHANC_URL 指向本机时自动启动/复用，无需单独起；
+# 仅在只想单独起内核时手动执行（后端用 npm run dev:nodemon）：
 ./start-orthanc.sh              # 或 powershell ./start-orthanc.ps1
 # HTTP 8042 / DICOM C-STORE 4242 / AET HS_PACS
+
+# 端口收摊（终端被强关/进程残留时用）
+npm run dev:stop                # 默认 3001(后端) / 8042(Orthanc HTTP) / 4242(DICOM)
+node scripts/stop.js 3001       # 只收指定端口，可传多个；退出码 1 = 仍有端口未释放
 
 # 前端（packages/web）
 npm run dev                     # Vite，端口 8091，/sf-web 代理到后端 3001
