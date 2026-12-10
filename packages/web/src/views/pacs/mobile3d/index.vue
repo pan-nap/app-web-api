@@ -46,7 +46,7 @@ import {
 } from "@cornerstonejs/core";
 import { init as toolsInit, addTool, ToolGroupManager, Enums as csToolsEnums } from "@cornerstonejs/tools";
 import dicomImageLoader from "@cornerstonejs/dicom-image-loader";
-import { usePacsStore, buildImageId, type PacsSeries, type PacsStudy } from "@/stores/pacs";
+import { usePacsStore, buildImageId, buildVolumeSeriesOptions, type PacsSeries, type PacsStudy } from "@/stores/pacs";
 import { describeError } from "@/stores/pacsSurface";
 import VolumeOrbitTool from "@/views/admin/pacs/pacsVolumeOrbitTool";
 import { setVolumePreviewQuality } from "@/views/admin/pacs/pacsVolumeQuality";
@@ -307,12 +307,7 @@ async function bootstrap() {
       errorText.value = "当前检查没有可用于 3D 重建的序列";
       return;
     }
-    const options = (study?.series || [])
-      .filter((item) => item.instances.length > 1)
-      .map((item) => ({
-        uid: item.seriesInstanceUid,
-        label: `序列 ${item.seriesNumber ?? "-"} · ${describeSeries(item)}`
-      }));
+    const options = buildVolumeSeriesOptions(study?.series);
     seriesOptions.value = options;
     currentSeriesUid.value = series.seriesInstanceUid;
 

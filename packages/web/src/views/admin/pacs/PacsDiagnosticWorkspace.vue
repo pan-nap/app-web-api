@@ -175,6 +175,7 @@ import {
   metaData,
   volumeLoader,
   getRenderingCapabilities,
+  utilities as csUtilities,
   eventTarget as csEventTarget
 } from "@cornerstonejs/core";
 import {
@@ -201,7 +202,16 @@ import {
   ScaleOverlayTool
 } from "@cornerstonejs/tools";
 import dicomImageLoader from "@cornerstonejs/dicom-image-loader";
-import { usePacsStore, buildImageId, type DicomAnnotationFormat, type DicomAnnotationObject, type PacsSeries, type PacsStudy } from "@/stores/pacs";
+import {
+  usePacsStore,
+  buildImageId,
+  buildSeriesImageIds,
+  getSeriesFirstInstance,
+  type DicomAnnotationFormat,
+  type DicomAnnotationObject,
+  type PacsSeries,
+  type PacsStudy
+} from "@/stores/pacs";
 import PacsReportPanel from "./components/PacsReportPanel.vue";
 import PacsStudyBrowser from "./components/PacsStudyBrowser.vue";
 import PacsToolPanel from "./components/PacsToolPanel.vue";
@@ -458,6 +468,11 @@ async function ensureInit() {
   // 并压在视口右上角的导入/导出/保存/退出按钮上，与移动端 3D 页保持一致直接关闭；
   // 它只影响提示叠层，不影响降采样与渲染性能。debug 是该版本配置类型的必填项。
   await coreInit({ dangerouslyDisableFidelityIndicator: true, debug: {} });
+  // getClosestImageId 会遍历体积/序列的全部 imageId，对尚未下载解析的帧逐帧 warn
+  // "Missing imagePositionPatient"（361 帧序列一次调用即数百条），开着 DevTools 时会把
+  // 真正有用的日志冲掉。这些帧的 DICOM 标签本身齐全，只是还没进入 dataSetCacheManager，
+  // 属流式加载期间的正常输出；因此只把这一个 logger 压到 error，其他日志与渲染逻辑不动。
+  csUtilities.logger.log.getLogger("cs3d.core.utilities.getClosestImageId").setLevel("error");
   await toolsInit();
   dicomImageLoader.init({ maxWebWorkers: 1, useLegacyMetadataProvider: true });
   dicomImageLoader.internal.setOptions({
@@ -1082,9 +1097,6 @@ async function goToSlice(index: number) {
     HsMessage.error("切片跳转失败：" + (error?.message || error));
   }
 }
-function updatePatientInfo(study: PacsStudy) {
-  patientInfo.value = [study.patientSex, study.patientId, study.accessionNumber].filter(Boolean).join(" · ");
-}
 function clearViewerData() {
   stopCine();
   releaseVolume();
@@ -1105,21 +1117,9 @@ function clearViewerData() {
   annotationMutationGeneration++;
   readWindowPresets();
 }
-// 非影像对象（PR/SR/SEG 等）不含像素，预览接口会返回 415 Unsupported Media Type，渲染也无法出图，
-// 因此直接从序列列表中排除，不参与缩略图请求与视口加载。
-const NON_IMAGE_MODALITIES = new Set(["PR", "SR", "SEG", "KO", "REG", "RTPLAN", "RTSTRUCT", "FID"]);
-
-function isRenderableSeries(series: PacsSeries): boolean {
-  return !NON_IMAGE_MODALITIES.has(
-    String(series.modality || "")
-      .trim()
-      .toUpperCase()
-  );
-}
-
 async function loadThumbnails(studyUid: string, series: PacsSeries[]) {
   series.forEach((item) => {
-    const first = [...(item.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0))[0];
+    const first = getSeriesFirstInstance(item);
     if (!first?.sopInstanceUid) return;
     void pacsStore
       .getInstancePreview(studyUid, first.sopInstanceUid)
@@ -1139,21 +1139,17 @@ async function loadStudy(studyUid?: string) {
   statusText.value = "加载检查中...";
   try {
     const targetUid = studyUid || studies.value[0]?.studyInstanceUid || "";
-    const study = targetUid ? await pacsStore.getStudy(targetUid) : null;
-    if (requestToken !== studyRequestGeneration || unmounted || !study) return;
-    const visibleSeries = (study.series || []).filter(isRenderableSeries);
-    currentStudy.value = {
-      ...study,
-      // 顶部 modality 徽标同步只反映可渲染序列，避免出现 PR 而序列列表里找不到对应项
-      modalities: [...new Set(visibleSeries.map((item) => item.modality).filter((item): item is string => Boolean(item)))]
-    };
-    currentStudyUid.value = study.studyInstanceUid;
-    reportStudyUid.value = study.studyInstanceUid;
-    seriesList.value = visibleSeries;
+    const view = targetUid ? await pacsStore.getStudyView(targetUid) : null;
+    if (requestToken !== studyRequestGeneration || unmounted || !view) return;
+    // 可渲染序列、modalities 重算、主序列与患者信息文本均由 store 加工
+    currentStudy.value = view.study;
+    currentStudyUid.value = view.study.studyInstanceUid;
+    reportStudyUid.value = view.study.studyInstanceUid;
+    seriesList.value = view.seriesList;
+    patientInfo.value = view.patientInfoText;
     thumbnails.value = {};
-    updatePatientInfo(study);
-    void loadThumbnails(study.studyInstanceUid, seriesList.value);
-    const primary = [...seriesList.value].sort((a, b) => (b.numberOfInstances || 0) - (a.numberOfInstances || 0))[0];
+    void loadThumbnails(view.study.studyInstanceUid, seriesList.value);
+    const primary = view.primarySeries;
     if (!primary) {
       clearViewerData();
       statusText.value = "无可用序列";
@@ -1235,10 +1231,9 @@ async function selectSeries(seriesUid: string, studyToken = studyRequestGenerati
     mprOrientation.value = "axial";
     currentSlice.value = 1;
     dicomExportSopUid.value = "";
-    const instances = [...(series.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0));
-    const sopUids = instances.map((instance) => instance.sopInstanceUid).filter((uid): uid is string => Boolean(uid));
-    imageIds = sopUids.map((sop) => buildImageId(currentStudyUid.value, sop));
-    imageIdToSop = Object.fromEntries(imageIds.map((id, index) => [id, sopUids[index]!]));
+    const built = buildSeriesImageIds(currentStudyUid.value, series);
+    imageIds = built.imageIds;
+    imageIdToSop = built.imageIdToSop;
     totalSlices.value = imageIds.length;
     if (!(await activateViewport("stack")) || seriesToken !== seriesGeneration || studyToken !== studyRequestGeneration || unmounted) return false;
     statusText.value = "就绪";

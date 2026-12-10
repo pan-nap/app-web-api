@@ -2,10 +2,6 @@ import { defineStore } from "pinia";
 import { Utils } from "hs-admin-ui";
 
 export const useStudentStore = defineStore("student", () => {
-  const getList = async (params: any = {}) => {
-    return Utils.useRequest("/sf-web/student", params, "get");
-  };
-
   const getById = async (id: string) => {
     return Utils.useRequest(`/sf-web/student/${id}`, {}, "get");
   };
@@ -30,5 +26,5 @@ export const useStudentStore = defineStore("student", () => {
     return Utils.useRequest("/sf-web/student/batch", data, "put");
   };
 
-  return { getList, getById, create, update, deleteById, batchDelete, batchUpdate };
+  return { getById, create, update, deleteById, batchDelete, batchUpdate };
 });

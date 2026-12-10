@@ -1,5 +1,5 @@
 import { defineStore } from "pinia";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Utils } from "hs-admin-ui";
 
 export interface DictionaryItem {
@@ -10,11 +10,16 @@ export interface DictionaryItem {
   sort_order: number;
 }
 
+type DictionaryMap = Record<string, DictionaryItem[]>;
+
+/** systemStore 缓存 key，与旧版本 localStorage 的 DICTIONARIES 保持同名便于排查 */
+const DICTIONARIES_KEY = "DICTIONARIES";
+
 export const useDictionaryStore = defineStore("dictionary", () => {
-  const dictionaries = computed({
-    get: () => JSON.parse(localStorage.getItem("DICTIONARIES") || "{}"),
-    set: (val) => localStorage.setItem("DICTIONARIES", JSON.stringify(val))
-  });
+  // 用 ref 承接接口数据：computed 包 localStorage 没有响应式依赖，接口刷新后页面不会更新
+  const dictionaries = ref<DictionaryMap>({});
+  const restored = ref(false);
+
   const dictionariesClass = computed(() => {
     return Object.keys(dictionaries.value).map((key) => ({
       label: key,
@@ -22,10 +27,29 @@ export const useDictionaryStore = defineStore("dictionary", () => {
     }));
   });
 
+  /** 从缓存恢复整份字典；页面刷新后下拉框不必等接口返回 */
+  const restore = async () => {
+    if (restored.value) return dictionaries.value;
+    try {
+      const cached = await Utils.systemStore.get<DictionaryMap>(DICTIONARIES_KEY);
+      if (cached && typeof cached === "object") {
+        dictionaries.value = cached;
+      }
+    } catch (error) {
+      console.warn("[dictionary] 字典缓存读取失败", error);
+    } finally {
+      restored.value = true;
+    }
+    return dictionaries.value;
+  };
+
   const fetchDictionaries = async () => {
-    return Utils.useRequest("/sf-web/dictionary", {}, "get").then((res) => {
-      dictionaries.value = res.data;
-      return res.data;
+    return Utils.useRequest("/sf-web/dictionary", {}, "get").then(async (res) => {
+      const data = (res?.data ?? {}) as DictionaryMap;
+      dictionaries.value = data;
+      restored.value = true;
+      await Utils.systemStore.set(DICTIONARIES_KEY, data);
+      return data;
     });
   };
 
@@ -45,5 +69,14 @@ export const useDictionaryStore = defineStore("dictionary", () => {
     return Utils.useRequest(`/sf-web/dictionary/${id}`, {}, "delete");
   };
 
-  return { dictionaries, dictionariesClass, fetchDictionaries, getDictionary, addDictionary, updateDictionary, deleteDictionary };
+  return {
+    dictionaries,
+    dictionariesClass,
+    restore,
+    fetchDictionaries,
+    getDictionary,
+    addDictionary,
+    updateDictionary,
+    deleteDictionary
+  };
 });

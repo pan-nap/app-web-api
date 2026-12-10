@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { clampProgress, describeSeries, parseMobile3dQuery, parseTokenFromHash, pickDisplaySeries, sortInstanceUids } from "../pacs3dParams";
 import type { PacsSeries } from "@/stores/pacs";
+
+// describeSeries 已下沉到 store，模块间接依赖 hs-admin-ui（含 vxe 等 CJS 工具库），单测中只取页面用到的纯函数
+vi.mock("hs-admin-ui", () => ({ Utils: {} }));
 
 function series(uid: string, instanceNumbers: (number | string)[]): PacsSeries {
   return {

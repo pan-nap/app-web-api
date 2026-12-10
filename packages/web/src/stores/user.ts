@@ -11,7 +11,11 @@ export const useUserStore = defineStore("user", () => {
   const login = async (username: string, password: string) => {
     return Utils.useRequest("/sf-web/login", { username, password }, "post").then(async (res) => {
       await Utils.systemStore.set("userInfo", res.data);
-      return useDictionaryStore().fetchDictionaries();
+      // 字典加载失败不应把已成功的登录判为失败，这里只记录告警
+      void useDictionaryStore()
+        .fetchDictionaries()
+        .catch((error) => console.warn("[user] 字典加载失败", error));
+      return res.data;
     });
   };
 

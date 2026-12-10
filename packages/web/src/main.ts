@@ -4,6 +4,7 @@ import App from "./App.vue";
 import { emrEditor } from "@cashier/emr";
 import { Utils, useHsAdminUi } from "hs-admin-ui";
 import { setupRouter, default as router } from "./router";
+import { useDictionaryStore } from "./stores/dictionary";
 import "hs-admin-ui/style.css";
 import "./style.css";
 
@@ -36,6 +37,8 @@ app
     showPopup: Utils.showPopup
   });
 
-setupRouter(app).then(() => {
+setupRouter(app).then(async () => {
+  // 路由与 pinia 就绪后先恢复字典缓存，刷新页面时下拉框无需等接口返回
+  await useDictionaryStore().restore();
   app.mount("#app");
 });

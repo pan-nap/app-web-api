@@ -63,6 +63,93 @@ export interface DicomAnnotationObject {
 // 构造 Cornerstone wadouri 影像标识，走 Vite /sf-web 代理（同源免 CORS）
 export const buildImageId = (studyUid: string, sopUid: string) => `wadouri:/sf-web/pacs/studies/${studyUid}/instances/${sopUid}`;
 
+// 非影像对象（PR/SR/SEG 等）不含像素，预览接口会返回 415 Unsupported Media Type，渲染也无法出图，
+// 因此直接从序列列表中排除，不参与缩略图请求与视口加载。
+const NON_IMAGE_MODALITIES = new Set(["PR", "SR", "SEG", "KO", "REG", "RTPLAN", "RTSTRUCT", "FID"]);
+
+export const isRenderableSeries = (series: PacsSeries) => {
+  return !NON_IMAGE_MODALITIES.has(
+    String(series.modality || "")
+      .trim()
+      .toUpperCase()
+  );
+};
+
+/** 按 instanceNumber 升序，与 Cornerstone 的 imageIds 顺序保持一致 */
+export const sortInstances = (instances: PacsInstance[] | null | undefined) => {
+  return [...(instances ?? [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0));
+};
+
+/** 序列缩略图取首帧（排序后第一个有效实例） */
+export const getSeriesFirstInstance = (series: PacsSeries): PacsInstance | null => {
+  const first = sortInstances(series.instances).find((item) => Boolean(item.sopInstanceUid));
+  return first ?? null;
+};
+
+/** 序列内实例排序 + wadouri 构建，页面只需把结果交给 Cornerstone */
+export const buildSeriesImageIds = (studyUid: string, series: PacsSeries) => {
+  const instances = sortInstances(series.instances).filter((item) => Boolean(item.sopInstanceUid));
+  const sopUids = instances.map((item) => item.sopInstanceUid);
+  const imageIds = sopUids.map((sop) => buildImageId(studyUid, sop));
+  const imageIdToSop: Record<string, string> = {};
+  imageIds.forEach((imageId, index) => {
+    const sopUid = sopUids[index];
+    if (sopUid) imageIdToSop[imageId] = sopUid;
+  });
+  return { instances, sopUids, imageIds, imageIdToSop };
+};
+
+export interface PacsStudyView {
+  /** modalities 已重算为仅可渲染序列的模态，与左侧序列列表一致 */
+  study: PacsStudy;
+  seriesList: PacsSeries[];
+  primarySeries: PacsSeries | null;
+  patientInfoText: string;
+}
+
+/** 把检查详情加工成页面直接可渲染的视图数据 */
+export const buildStudyView = (study: PacsStudy): PacsStudyView => {
+  const seriesList = (study.series ?? []).filter(isRenderableSeries);
+  const modalities = [...new Set(seriesList.map((item) => item.modality).filter((item): item is string => Boolean(item)))];
+  const primarySeries = seriesList.reduce<PacsSeries | null>((best, item) => {
+    return best == null || (item.numberOfInstances || 0) > (best.numberOfInstances || 0) ? item : best;
+  }, null);
+  const patientInfoText = [study.patientSex, study.patientId, study.accessionNumber].filter(Boolean).join(" · ");
+  return {
+    study: { ...study, modalities },
+    seriesList,
+    primarySeries,
+    patientInfoText
+  };
+};
+
+export interface PacsVolumeSeriesOption {
+  uid: string;
+  label: string;
+}
+
+/** 序列信息展示文案：模态 + 层数，避免移动端信息条过长 */
+export const describeSeries = (series: PacsSeries | null | undefined) => {
+  if (!series) return "无可用序列";
+  const modality = series.modality ? String(series.modality) : "未知模态";
+  return `${modality} · ${(series.instances ?? []).length} 层`;
+};
+
+/** 3D 重建可用序列：可渲染且有实际像素层（实例数 > 1） */
+export const getVolumeSeries = (seriesList: PacsSeries[] | null | undefined) => {
+  return (seriesList ?? []).filter(
+    (item) => isRenderableSeries(item) && sortInstances(item.instances).filter((instance) => Boolean(instance.sopInstanceUid)).length > 1
+  );
+};
+
+/** 移动 3D 页的序列下拉选项，页面只负责渲染 */
+export const buildVolumeSeriesOptions = (seriesList: PacsSeries[] | null | undefined): PacsVolumeSeriesOption[] => {
+  return getVolumeSeries(seriesList).map((item) => ({
+    uid: item.seriesInstanceUid,
+    label: `序列 ${item.seriesNumber ?? "-"} · ${describeSeries(item)}`
+  }));
+};
+
 export const usePacsStore = defineStore("pacs", () => {
   const seedDemo = async () => {
     const res = await Utils.useRequest("/sf-web/pacs/demo/seed", {}, "post");
@@ -81,6 +168,14 @@ export const usePacsStore = defineStore("pacs", () => {
   const getStudy = async (studyUid: string) => {
     const res = await Utils.useRequest(`/sf-web/pacs/studies/${studyUid}`, {}, "get");
     return res.data as PacsStudy;
+  };
+
+  /** 检查详情 + 可渲染序列/主序列/患者信息文本，页面不再自行过滤排序 */
+  const getStudyView = async (studyUid: string) => {
+    const study = await getStudy(studyUid);
+    // 接口 code=1 但 data 为空时保持旧行为：页面按“无检查”处理
+    if (!study) return null;
+    return buildStudyView(study);
   };
 
   const getAnnotations = async (studyUid: string) => {
@@ -227,6 +322,7 @@ export const usePacsStore = defineStore("pacs", () => {
     seedDemo,
     getStudies,
     getStudy,
+    getStudyView,
     getAnnotations,
     saveAnnotations,
     deleteAnnotation,

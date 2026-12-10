@@ -55,7 +55,7 @@ describe("用户Store", () => {
     expect(result).toBe(false);
   });
 
-  it("login 应调用 Utils.useRequest 并设置 userInfo", async () => {
+  it("login 应调用 Utils.useRequest、设置 userInfo 并返回登录数据", async () => {
     const store = useUserStore();
     const loginData = { username: "admin", password: "123456" };
     const mockResponse = { data: { access_token: "abc123", user: { name: "管理员" } } };
@@ -66,6 +66,8 @@ describe("用户Store", () => {
 
     expect(Utils.useRequest).toHaveBeenCalledWith("/sf-web/login", loginData, "post");
     expect(Utils.systemStore.set).toHaveBeenCalledWith("userInfo", mockResponse.data);
+    // 登录结果不再被字典请求结果覆盖
+    expect(result).toEqual(mockResponse.data);
   });
 
   it("logout 应调用 Utils.useRequest 并移除 userInfo", async () => {

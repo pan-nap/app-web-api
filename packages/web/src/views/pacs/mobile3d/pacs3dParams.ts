@@ -2,6 +2,9 @@
 // 抽出纯函数便于单测：页面本身依赖 WebGL，无法在 vitest 里实例化。
 import type { PacsSeries } from "@/stores/pacs";
 
+// 序列文案属于数据加工，统一由 store 提供，这里转出保持页面原有引用路径
+export { describeSeries } from "@/stores/pacs";
+
 export interface Mobile3dQuery {
   studyUid: string;
   seriesUid: string;
@@ -80,11 +83,4 @@ export function clampProgress(framesProcessed: number | undefined, totalNumFrame
   const total = Math.max(1, Number(totalNumFrames) || Number(fallbackTotal) || 1);
   const done = Math.max(0, Number(framesProcessed) || 0);
   return Math.min(100, Math.round((done / total) * 100));
-}
-
-// 序列信息展示文案：模态 + 层数，避免移动端信息条过长
-export function describeSeries(series: PacsSeries | null): string {
-  if (!series) return "无可用序列";
-  const modality = series.modality ? String(series.modality) : "未知模态";
-  return `${modality} · ${series.instances.length} 层`;
 }

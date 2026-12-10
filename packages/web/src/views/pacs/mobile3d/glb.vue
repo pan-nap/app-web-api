@@ -51,7 +51,7 @@ import { Utils } from "hs-admin-ui";
 import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { usePacsStore, type PacsSeries, type PacsStudy } from "@/stores/pacs";
+import { usePacsStore, buildVolumeSeriesOptions, type PacsSeries, type PacsStudy } from "@/stores/pacs";
 import {
   SURFACE_PRESET_OPTIONS,
   describeError,
@@ -341,12 +341,7 @@ async function bootstrap() {
       errorText.value = "当前检查没有可用于三维重建的序列";
       return;
     }
-    seriesOptions.value = (study?.series || [])
-      .filter((item) => item.instances.length > 1)
-      .map((item) => ({
-        uid: item.seriesInstanceUid,
-        label: `序列 ${item.seriesNumber ?? "-"} · ${describeSeries(item)}`
-      }));
+    seriesOptions.value = buildVolumeSeriesOptions(study?.series);
     currentSeriesUid.value = series.seriesInstanceUid;
     seriesLabel.value = describeSeries(series);
     await loadModel();
