@@ -5,7 +5,7 @@ const DEFAULT_RADIANS_PER_PIXEL = 0.0045;
 // 俯仰上限，避免相机越过极点导致 viewUp 与视线共线、视图矩阵退化
 const MAX_ELEVATION = (85 * Math.PI) / 180;
 // 拖拽期间的采样间隔倍数：用更低精度换流畅度，松手后恢复精确渲染
-const INTERACTIVE_SAMPLE_FACTOR = 2;
+const INTERACTIVE_SAMPLE_FACTOR = 3;
 // 每格滚轮把相机到焦点的距离乘以该系数：向上滚（direction=-1）取倒数即拉近放大
 const ZOOM_FACTOR_PER_NOTCH = 0.85;
 // 相机距离相对体积包围球半径的允许范围：过近会钻进体积内部，过远则退化成一个小点
@@ -197,8 +197,9 @@ class VolumeOrbitTool extends BaseTool {
     this.wheelDistance = null;
     this.wheelParallelScale = null;
     const radiansPerPixel = Number(this.configuration?.radiansPerPixel) || DEFAULT_RADIANS_PER_PIXEL;
-    const azimuth = Math.atan2(offsetY, offsetX) + deltaX * radiansPerPixel;
-    const elevation = Math.asin(Math.min(1, Math.max(-1, offsetZ / distance))) - deltaY * radiansPerPixel;
+    // 抓取式旋转：画面跟随鼠标移动（拖左→画面左转，拖下→画面下翻），与用户手势直觉一致。
+    const azimuth = Math.atan2(offsetY, offsetX) - deltaX * radiansPerPixel;
+    const elevation = Math.asin(Math.min(1, Math.max(-1, offsetZ / distance))) + deltaY * radiansPerPixel;
     const clampedElevation = Math.min(MAX_ELEVATION, Math.max(-MAX_ELEVATION, elevation));
     const cosElevation = Math.cos(clampedElevation);
     const sinElevation = Math.sin(clampedElevation);

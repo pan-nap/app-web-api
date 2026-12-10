@@ -633,6 +633,7 @@ function destroyVolume(target: PacsVolume) {
 function releaseVolume() {
   volumeGeneration++;
   volumeStreamToken++;
+  volumeStreamCleanup?.();
   if (volumeRenderFrame) cancelAnimationFrame(volumeRenderFrame);
   volumeRenderFrame = 0;
   volumeStreaming.value = false;
@@ -683,6 +684,7 @@ async function ensureVolume(seriesToken: number): Promise<PacsVolume | null> {
 }
 let volumeStreamToken = 0;
 let volumeRenderFrame = 0;
+let volumeStreamCleanup: (() => void) | null = null;
 function scheduleVolumeRender() {
   if (volumeRenderFrame) return;
   volumeRenderFrame = requestAnimationFrame(() => {
@@ -691,22 +693,45 @@ function scheduleVolumeRender() {
     renderViewports();
   });
 }
-// 流式加载剩余帧，边加载边增量刷新视图，避免长时间停留在空白体积上
+// 流式加载剩余帧，边加载边增量刷新视图，避免长时间停留在空白体积上。
+// 注意：Cornerstone 5.19 的 load 回调只在全部帧完成时触发一次，且当预取阶段已把
+// loadStatus.loading 置为 true 时 load() 会直接 return 而不注册回调，无法用于逐帧刷新进度；
+// 进度改由 IMAGE_VOLUME_MODIFIED 事件驱动，load() 仅用于触发全量流式加载。
 function streamVolume(target: PacsVolume) {
   const token = ++volumeStreamToken;
+  volumeStreamCleanup?.();
+  const volumeId = target.volumeId;
   volumeStreaming.value = true;
-  console.log("target=>>>>", target);
   volumeLoadProgress.value = 0;
-  target.load((...args: unknown[]) => {
+  const finish = () => {
     if (token !== volumeStreamToken || unmounted) return;
-    console.log("args=>>>>", args);
-    const status = (args[0] || {}) as { framesProcessed?: number; totalNumFrames?: number };
-    const total = status.totalNumFrames || imageIds.length || 1;
-    const percent = Math.min(100, Math.round(((status.framesProcessed || 0) / total) * 100));
-    if (percent !== volumeLoadProgress.value) volumeLoadProgress.value = percent;
-    if (percent >= 100) volumeStreaming.value = false;
+    volumeLoadProgress.value = 100;
+    volumeStreaming.value = false;
     scheduleVolumeRender();
-  });
+    volumeStreamCleanup?.();
+  };
+  const onModified = (event: any) => {
+    if (token !== volumeStreamToken || unmounted) return;
+    if (event?.detail?.volumeId !== volumeId) return;
+    const processed = event.detail.framesProcessed || 0;
+    const total = event.detail.numberOfFrames || imageIds.length || 1;
+    const percent = Math.min(100, Math.round((processed / total) * 100));
+    if (percent !== volumeLoadProgress.value) volumeLoadProgress.value = percent;
+    scheduleVolumeRender();
+  };
+  const onCompleted = (event: any) => {
+    if (event?.detail?.volumeId !== volumeId) return;
+    finish();
+  };
+  csEventTarget.addEventListener(csEnums.Events.IMAGE_VOLUME_MODIFIED, onModified);
+  csEventTarget.addEventListener(csEnums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onCompleted);
+  volumeStreamCleanup = () => {
+    csEventTarget.removeEventListener(csEnums.Events.IMAGE_VOLUME_MODIFIED, onModified);
+    csEventTarget.removeEventListener(csEnums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onCompleted);
+    volumeStreamCleanup = null;
+  };
+  // 体积若已完全加载，load 会同步回调一次（此时不再有事件派发），据此收尾
+  target.load(finish);
 }
 const VOLUME_3D_VIEW_DIRECTION: [number, number, number] = [0.85, -0.75, 0.6];
 function applyVolumeObliqueCamera(viewport: csTypes.IVolumeViewport) {

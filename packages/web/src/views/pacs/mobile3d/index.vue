@@ -35,7 +35,15 @@
 <script setup lang="ts">
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted, ref } from "vue";
 import { Utils } from "hs-admin-ui";
-import { init as coreInit, RenderingEngine, Enums as csEnums, Types as csTypes, volumeLoader, getRenderingCapabilities } from "@cornerstonejs/core";
+import {
+  init as coreInit,
+  RenderingEngine,
+  Enums as csEnums,
+  Types as csTypes,
+  volumeLoader,
+  getRenderingCapabilities,
+  eventTarget as csEventTarget
+} from "@cornerstonejs/core";
 import { init as toolsInit, addTool, ToolGroupManager, Enums as csToolsEnums } from "@cornerstonejs/tools";
 import dicomImageLoader from "@cornerstonejs/dicom-image-loader";
 import { usePacsStore, buildImageId, type PacsSeries, type PacsStudy } from "@/stores/pacs";
@@ -69,6 +77,7 @@ let volume: Volume | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let renderFrame = 0;
 let streamToken = 0;
+let streamCleanup: (() => void) | null = null;
 let disposed = true;
 let studyUid = "";
 let preferredSeriesUid = "";
@@ -126,6 +135,7 @@ function scheduleRender() {
 
 function destroyVolume() {
   streamToken++;
+  streamCleanup?.();
   streaming.value = false;
   progress.value = 0;
   const target = volume;
@@ -212,18 +222,42 @@ async function loadSeries(series: PacsSeries) {
   }
 }
 
-// Cornerstone 5.19 的 setVolumes 不再自动 load，仅预取首/中/末三帧，必须显式拉全量
+// Cornerstone 5.19 的 setVolumes 不再自动 load，仅预取首/中/末三帧，必须显式拉全量。
+// load 的回调只在全部帧完成时触发一次，且预取阶段已把 loadStatus.loading 置 true 时
+// load() 会直接 return 不注册回调，无法逐帧刷进度；进度改由 IMAGE_VOLUME_MODIFIED 事件驱动，
+// load() 仅用于触发全量流式加载。
 function streamVolume(target: Volume, totalFrames: number) {
   const token = ++streamToken;
+  streamCleanup?.();
+  const volumeId = target.volumeId;
   streaming.value = true;
   progress.value = 0;
-  target.load((...args: unknown[]) => {
+  const finish = () => {
     if (token !== streamToken || disposed) return;
-    const statusPayload = (args[0] || {}) as { framesProcessed?: number; totalNumFrames?: number };
-    progress.value = clampProgress(statusPayload.framesProcessed, statusPayload.totalNumFrames, totalFrames);
-    if (progress.value >= 100) streaming.value = false;
+    progress.value = 100;
+    streaming.value = false;
     scheduleRender();
-  });
+    streamCleanup?.();
+  };
+  const onModified = (event: any) => {
+    if (token !== streamToken || disposed) return;
+    if (event?.detail?.volumeId !== volumeId) return;
+    progress.value = clampProgress(event.detail.framesProcessed, event.detail.numberOfFrames, totalFrames);
+    scheduleRender();
+  };
+  const onCompleted = (event: any) => {
+    if (event?.detail?.volumeId !== volumeId) return;
+    finish();
+  };
+  csEventTarget.addEventListener(csEnums.Events.IMAGE_VOLUME_MODIFIED, onModified);
+  csEventTarget.addEventListener(csEnums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onCompleted);
+  streamCleanup = () => {
+    csEventTarget.removeEventListener(csEnums.Events.IMAGE_VOLUME_MODIFIED, onModified);
+    csEventTarget.removeEventListener(csEnums.Events.IMAGE_VOLUME_LOADING_COMPLETED, onCompleted);
+    streamCleanup = null;
+  };
+  // 体积若已完全加载，load 会同步回调一次（此时不再有事件派发），据此收尾
+  target.load(finish);
 }
 
 function resetCamera() {
