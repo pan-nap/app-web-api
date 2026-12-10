@@ -94,6 +94,9 @@ export const OrthancClient = {
   // WADO：取回原始 DICOM 字节
   getInstanceFile: (uid) => request(`/instances/${id(uid)}/file`, { raw: true }),
 
+  // 删除检查（Orthanc 会级联删除下属序列与实例）。仅用于测试数据清理，不对外暴露路由。
+  deleteStudy: (uid) => request(`/studies/${id(uid)}`, { method: 'DELETE' }),
+
   // UID -> Orthanc 内部 ID 兜底映射（返回 [{ ID, Level }]）
   lookup: (uid) =>
     request('/tools/lookup', { method: 'POST', body: String(uid), headers: { 'Content-Type': 'text/plain' } }),

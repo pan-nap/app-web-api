@@ -80,15 +80,15 @@ docs/
 
 ## 2. 技术栈
 
-| 层         | 选型                                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------- |
-| 后端       | Koa 3（`hs-sf-backend`）五层结构 routes→controllers→services→models→validators                  |
-| 影像内核   | Orthanc（8012→8042 HTTP / C-STORE 4242，AET `HS_PACS`；`PACS_BACKEND` 可切换 `mini`/`orthanc`） |
-| 阅片前端   | Vue 3 + Cornerstone3D（`hs-sf-web`），MPR/3D/Cine、GSPS/SR                                      |
-| 报告编辑器 | `@cashier/emr`（Tiptap/ProseMirror 结构化文书）                                                 |
-| 数据库     | MySQL（元数据/批注/审计/报告/工作流）                                                           |
-| 移动端     | UniApp X（`packages/app`，PNG 逐帧预览）                                                        |
-| 存储       | 磁盘 `uploads/pacs`（影像字节）+ MySQL 索引                                                     |
+| 层         | 选型                                                                                                                       |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------- |
+| 后端       | Koa 3（`hs-sf-backend`）五层结构 routes→controllers→services→models→validators                                             |
+| 影像内核   | Orthanc（8012→8042 HTTP / C-STORE 4242，AET `HS_PACS`），唯一影像归档后端（mini-PACS 已下线）                              |
+| 阅片前端   | Vue 3 + Cornerstone3D（`hs-sf-web`），MPR/3D/Cine、GSPS/SR                                                                 |
+| 报告编辑器 | `@cashier/emr`（Tiptap/ProseMirror 结构化文书）                                                                            |
+| 数据库     | MySQL（元数据/批注/审计/报告/工作流）                                                                                      |
+| 移动端     | UniApp X（`packages/app`，PNG 逐帧预览）                                                                                   |
+| 存储       | 影像字节与索引均在 Orthanc（`StorageDirectory` 文件 + `IndexDirectory` SQLite）；MySQL 仅存批注/报告/工作流/审计等业务数据 |
 
 ## 3. 路线图与里程碑
 
@@ -103,13 +103,13 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 
 ### 3.2 里程碑
 
-| 里程碑              | 判定标准                               | 状态         |
-| ------------------- | -------------------------------------- | ------------ |
-| M1 影像闭环         | P1 全部条目本地验证通过                | 达成         |
-| M2 内核切换         | Orthanc 与 mini 后端契约一致、可切换   | 达成         |
-| M3 工作流/报告/安全 | P3 定向测试 + 浏览器回归通过           | 达成（本地） |
-| M4 诊断工作区       | MPR/3D/Cine + GSPS/SR 回归通过         | 达成（本地） |
-| M5 生产就绪         | TLS/真实设备/容器/备份恢复演练全部验收 | 未达成       |
+| 里程碑              | 判定标准                                                | 状态         |
+| ------------------- | ------------------------------------------------------- | ------------ |
+| M1 影像闭环         | P1 全部条目本地验证通过                                 | 达成         |
+| M2 内核切换         | Orthanc 内核接入，前端契约不变；mini 后端已于 P4 后下线 | 达成         |
+| M3 工作流/报告/安全 | P3 定向测试 + 浏览器回归通过                            | 达成（本地） |
+| M4 诊断工作区       | MPR/3D/Cine + GSPS/SR 回归通过                          | 达成（本地） |
+| M5 生产就绪         | TLS/真实设备/容器/备份恢复演练全部验收                  | 未达成       |
 
 ## 4. 各阶段目标与交付物
 
@@ -150,7 +150,7 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 
 - [x] Windows 原生 Orthanc 免安装部署（8042 HTTP / 4242 C-STORE，AET `HS_PACS`）
 - [x] `OrthancClient` 封装 + 配置（UID→内部 ID 映射、`/tags?simplify`、元数据纯文本等坑已解）
-- [x] `PacsService` 代理 Orthanc，**保持前端契约不变**，`mini`/`orthanc` 后端可切换
+- [x] `PacsService` 代理 Orthanc，**保持前端契约不变**（P2 阶段保留 `mini`/`orthanc` 双后端开关，已于 P4 后移除）
 - [x] 本地 · 灌入 CT + C-STORE + 阅片页 E2E（人工回归，非自动化）
 - [x] 启动脚本（`orthanc/start-orthanc.ps1` / `.sh`）+ gitignore（二进制/存储不入库）
 
@@ -197,7 +197,7 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 - [x] 阅片页 UI 对齐参考工作站：三栏 236/自适应/360、6 列工具宫格、自绘 62 枚 SVG 图标、虚线活动视口与浮动图标条（详见 [`viewer-ui-plan.md`](./viewer-ui-plan.md)）
 - [x] GSPS / SR 标准批注交换（Length/Angle/ROI/Arrow/Bidirectional；导出、UI 导入、幂等与复现验证）
 - [x] 运维基线：`/healthz`、`/readyz`、优雅关闭、备份/恢复工具、Docker/Compose 模板
-- [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc/mini-PACS PNG 预览、失败重试
+- [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc PNG 预览、失败重试
 - [x] 移动端 3D 阅片（H5 验证）：Web 移动精简页 `/pacs-3d` 复用 Cornerstone 体渲染 + 触摸轨道旋转，浏览器实测 226 层 CT 通过；App web-view 接入待确认（详见 [`mobile3d-plan.md`](./mobile3d-plan.md)）
 - [x] 后端 GLB 表面重建服务：`GET /pacs/studies/:studyUid/series/:seriesUid/surface` 返回 glTF 2.0 二进制（`skin`/`bone` × `normal`/`high`），`worker_threads` 网格化 + 磁盘缓存 + 并发去重；层距取相邻层 IPP 距离、LPS→RAS 坐标转换、扫描床/异物连通域剔除；真实 226 层 CT 实测 skin/normal 17.2 万三角 / 4.12MB / 2.5s，二次请求 21ms 命中缓存；定向单测 17 例全绿（`__tests__/pacsSurface.test.js`）
 - [ ] 生产 · 真实负载均衡、MySQL 复制、共享存储与容器部署验收
@@ -216,17 +216,17 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 
 ### 6.2 各阶段完成度总表
 
-| 阶段            | 声明         | 核实结论                                                        | 关键证据 / 偏差                                 |
-| --------------- | ------------ | --------------------------------------------------------------- | ----------------------------------------------- |
-| P0 平台基座     | 无章节       | 事实已完成、已补登记                                            | `架构梳理.md`                                   |
-| P1 Mini-PACS    | 已完成       | 已完成（E2E 为人工回归）                                        | `routes/pacs.js`；`pacs.test.js` 23 项          |
-| P1.5 真实 CT    | 已完成       | 已完成（合成 CT，非临床）                                       | `scripts/ingestDicom.js`                        |
-| P2 Orthanc 内核 | 已完成       | 已完成，资产多于清单                                            | 另有 `orthancPacs.test.js` 4 项未登记           |
-| P3 安全         | 本地集成完成 | 已完成（另有未登记资产）                                        | `security.test.js` 9 + `pacsSecurity.test.js` 4 |
-| P3 报告         | 本地集成完成 | 已完成                                                          | `PacsReportService` + `pacsReports.test.js` 14  |
-| P3 工作流       | 本地集成完成 | **部分**：默认关闭、Web 无工作单 UI、AET 不一致、真实设备未联调 | `config/workflow.js` 默认 false                 |
-| P3 生产加固     | 模板完成     | 部分：TLS/CA 仅模板                                             | `orthanc.production.json`                       |
-| P4 高级功能     | 本地基线完成 | 基本完成，有未登记缺口                                          | 缺 `/metrics`；GSPS 静默跳过部分工具；预览 415  |
+| 阶段            | 声明         | 核实结论                                                        | 关键证据 / 偏差                                        |
+| --------------- | ------------ | --------------------------------------------------------------- | ------------------------------------------------------ |
+| P0 平台基座     | 无章节       | 事实已完成、已补登记                                            | `架构梳理.md`                                          |
+| P1 Mini-PACS    | 已完成       | 已完成（E2E 为人工回归）；该阶段后端已下线                      | `routes/pacs.js`；`pacs.test.js` 23 项（已随下线删除） |
+| P1.5 真实 CT    | 已完成       | 已完成（合成 CT，非临床）                                       | `scripts/ingestDicom.js`                               |
+| P2 Orthanc 内核 | 已完成       | 已完成，资产多于清单                                            | 另有 `orthancPacs.test.js` 4 项未登记                  |
+| P3 安全         | 本地集成完成 | 已完成（另有未登记资产）                                        | `security.test.js` 9 + `pacsSecurity.test.js` 9        |
+| P3 报告         | 本地集成完成 | 已完成                                                          | `PacsReportService` + `pacsReports.test.js` 14         |
+| P3 工作流       | 本地集成完成 | **部分**：默认关闭、Web 无工作单 UI、AET 不一致、真实设备未联调 | `config/workflow.js` 默认 false                        |
+| P3 生产加固     | 模板完成     | 部分：TLS/CA 仅模板                                             | `orthanc.production.json`                              |
+| P4 高级功能     | 本地基线完成 | 基本完成，有未登记缺口                                          | 缺 `/metrics`；GSPS 静默跳过部分工具；预览 415         |
 
 ### 6.3 当前阶段（P3/P4）明细
 
@@ -249,7 +249,7 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 
 ### 6.4 最近验证记录
 
-- **后端定向测试（静态计数合计 84 项）**：health 2 / pacs 23 / pacsWorkflow 18 / mpps 3 / pacsReports 14 / dicomAnnotations 7 / security 9 / orthancPacs 4 / pacsSecurity 4。逐文件单独运行，`dicomAnnotations` 与 `pacs` 需 `PACS_BACKEND=mini`。
+- **后端定向测试（2026-12-10 复测：14 文件 / 109 通过 / 1 跳过 / 7 失败）**：pacsSurface 17 / pacsWorkflow 18 / pacsReports 14 / pacsSecurity 9 / security 9 / dicomAnnotations 7 / mpps 5 / orthancPacs 4 / health 2，PACS 相关全部通过；student 7 / employee 6 / auth 4 通过。失败 7 项均属非 PACS 模块：`order` 6 项（`students` 表为空，`createOrder` 抛“该班级没有可用的学生”）与 `dictionary` 1 项（删除不存在的字典返回 500 而非 200），与 mini-PACS 下线无关。mini-PACS 已下线，测试不再需要 `PACS_BACKEND=mini`，`test-runner.js` 只固定 `NODE_ENV=test`。
 - **Web**：类型检查通过；`test:run` 10 文件 64 项通过（含 PACS 视口配置 6 项）；生产构建通过（仅既有非阻断告警）。
 - **浏览器回归（人工）**：MPR/3D/Cine、双/四/单视口、报告草稿→审核→签发→重开、权限只读、标注导出/导入复现均通过；无未捕获 JS 异常。
 - **移动端**：登录、检查列表、逐帧预览、失败重试通过；OT 样例 PNG 返回 415 属已知架构限制。
@@ -328,15 +328,15 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 
 ### 2026-11-25 · 定向后端测试（历史记录，计数已过期）
 
-| 测试文件                   | 结果      | 说明                                      |
-| -------------------------- | --------- | ----------------------------------------- |
-| `health.test.js`           | 2 passed  | 存活/就绪检查                             |
-| `pacsWorkflow.test.js`     | 7 passed  | MWL、HL7、MPPS、`.wl` 发布                |
-| `mpps.test.js`             | 3 passed  | N-CREATE/N-SET、状态码、命令 UID          |
-| `pacsReports.test.js`      | 14 passed | 报告状态流、职责分离、乐观锁              |
-| `dicomAnnotations.test.js` | 4 passed  | GSPS/SR 导入导出（`PACS_BACKEND=mini`）   |
-| `pacs.test.js`             | 18 passed | mini-PACS 定向回归（`PACS_BACKEND=mini`） |
-| `security.test.js`         | 9 passed  | 认证、RBAC、审计与拒绝尝试                |
+| 测试文件                   | 结果      | 说明                                                                       |
+| -------------------------- | --------- | -------------------------------------------------------------------------- |
+| `health.test.js`           | 2 passed  | 存活/就绪检查                                                              |
+| `pacsWorkflow.test.js`     | 7 passed  | MWL、HL7、MPPS、`.wl` 发布                                                 |
+| `mpps.test.js`             | 3 passed  | N-CREATE/N-SET、状态码、命令 UID                                           |
+| `pacsReports.test.js`      | 14 passed | 报告状态流、职责分离、乐观锁                                               |
+| `dicomAnnotations.test.js` | 4 passed  | GSPS/SR 导入导出（当时需 `PACS_BACKEND=mini`）                             |
+| `pacs.test.js`             | 18 passed | mini-PACS 定向回归（当时需 `PACS_BACKEND=mini`；该文件已随 mini 下线删除） |
+| `security.test.js`         | 9 passed  | 认证、RBAC、审计与拒绝尝试                                                 |
 
 每个文件均单独启动进程，未运行全量测试套件。
 
@@ -359,25 +359,31 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 - 无序列检查清理序列状态/影像映射/切片计数/批注状态/视口，画布归零，再进 CT 正常恢复。
 - 连续 3 次 CT→退出→重进无旧视口/旧批注/残留画布/异常播放；Cine 启动即切 MPR 竞态复测通过；体积缓存带实例与构建代次标识，过期构建只销毁自身产物。
 
-### 测试台账校正（2026-12-09）
+### 测试台账校正（2026-12-10，mini-PACS 下线后）
 
-原 57 / 78 项计数已过期且部分自相矛盾，以下为按 `__tests__/` 实际 `it/test` 静态计数校正（含个别按平台 skip）：
+`pacs.test.js` 已删除（纯 mini 回归），`dicomAnnotations` / `pacsWorkflow` 已改为不依赖 `PACS_BACKEND`。以下为全量实跑结果（`node test-runner.js --forceExit`）：
 
-| 测试文件                   | 计数   | 环境要求                     |
-| -------------------------- | ------ | ---------------------------- |
-| `health.test.js`           | 2      | 常规                         |
-| `pacs.test.js`             | 23     | `PACS_BACKEND=mini`          |
-| `pacsWorkflow.test.js`     | 18     | —                            |
-| `mpps.test.js`             | 3      | —                            |
-| `pacsReports.test.js`      | 14     | —                            |
-| `dicomAnnotations.test.js` | 7      | `PACS_BACKEND=mini`          |
-| `security.test.js`         | 9      | —                            |
-| `orthancPacs.test.js`      | 4      | 需本地 Orthanc（旧版未登记） |
-| `pacsSecurity.test.js`     | 4      | 需本地（旧版未登记）         |
-| **合计**                   | **84** | 逐文件单独运行，禁止全量套件 |
+| 测试文件                   | 通过    | 失败  | 跳过  | 环境要求               |
+| -------------------------- | ------- | ----- | ----- | ---------------------- |
+| `pacsWorkflow.test.js`     | 18      | 0     | 1     | 需本地 Orthanc         |
+| `pacsSurface.test.js`      | 17      | 0     | 0     | —                      |
+| `pacsReports.test.js`      | 14      | 0     | 0     | —                      |
+| `pacsSecurity.test.js`     | 9       | 0     | 0     | —                      |
+| `security.test.js`         | 9       | 0     | 0     | —                      |
+| `dicomAnnotations.test.js` | 7       | 0     | 0     | 需本地 Orthanc         |
+| `student.test.js`          | 7       | 0     | 0     | —                      |
+| `employee.test.js`         | 6       | 0     | 0     | —                      |
+| `mpps.test.js`             | 5       | 0     | 0     | —                      |
+| `auth.test.js`             | 4       | 0     | 0     | —                      |
+| `orthancPacs.test.js`      | 4       | 0     | 0     | 需本地 Orthanc         |
+| `health.test.js`           | 2       | 0     | 0     | 需本地 Orthanc         |
+| `order.test.js`            | 2       | 6     | 0     | 需 `students` 表有数据 |
+| `dictionary.test.js`       | 5       | 1     | 0     | —                      |
+| **合计**                   | **109** | **7** | **1** | 14 文件 / 117 项       |
 
-> - `dicomAnnotations` 与 `pacs` 必须 `PACS_BACKEND=mini`。
-> - `build` 结论：2026-11-25 记“被非 PACS 类型错误阻断”，2026-11-28 记“通过”，以 2026-11-28 为准。
+> - PACS 相关 8 个文件（pacsSurface / pacsWorkflow / pacsReports / pacsSecurity / dicomAnnotations / orthancPacs / health / mpps）共 **76 项全通过**。
+> - 7 项失败均在非 PACS 模块：`order` 因 `students` 表为空，`dictionary` 因删除不存在字典返回 500 而非 200；与本次 mini-PACS 下线无因果关系。
+> - 先前 2026-12-09 台账中 `mpps 3` / `pacsSecurity 4` 偏低，以本次实跑为准。
 > - 建议每次更新附**环境指纹**：commit sha / Node 版本 / OS / 浏览器版本 / 执行时间。
 
 ---
@@ -401,17 +407,24 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 ```bash
 # 后端（packages/backend）
 npm start                       # node src/index.js（生产/本地）
-npm run dev                     # scripts/dev.js：PACS_BACKEND=orthanc 时自动拉起 Orthanc 再启 nodemon
-npm run dev:nodemon             # 仅后端 nodemon（Orthanc 需自行先起）
+npm run dev                     # scripts/dev.js：先拉起/复用 Orthanc，再启 nodemon
 npm run dev:stop                # 收摊：按 3001/8042/4242 找占用 PID 并 taskkill /T /F（POSIX 走 lsof + kill）
-node scripts/migratePacs.js     # 非破坏迁移：建/补 PACS 表（含 pacs_audit_log）
+node scripts/migratePacs.js     # 非破坏迁移：建/补 7 张 PACS 业务表（含中文注释）
 node scripts/seedPacsUsers.js   # 本地测试角色账号 tech/radio/viewer（密码 123456）
-npm test                        # 全部测试（禁止用于本地影像库；请只跑目标测试文件）
+npm test                        # 全部测试（需本地 Orthanc；建议只跑目标文件）
 node test-runner.js __tests__/security.test.js   # 仅跑隔离安全测试（推荐，不碰影像）
 
+# 一次性结构迁移（mini-PACS 下线，已执行过，勿重复）
+node scripts/db/migrate-orthanc-only.js --dry-run  # 预览：删 3 张索引表 + 2 列 + 全库注释
+node scripts/db/inspectSchema.js --brief           # 复查：表数与空注释计数
+
+# 测试残留影像清理（早期用例写入 Orthanc 后未删除的 Dicom^Annotation / Dicom^MultiImage / Surface^Phantom）
+node scripts/cleanTestStudies.js        # 默认 dry-run，只列出将被删除的检查
+node scripts/cleanTestStudies.js --yes  # 实际删除，并清 MySQL 批注/审计/报告索引行
+
 # Orthanc 内核（packages/backend/orthanc，免安装）
-# npm run dev 已在 PACS_BACKEND=orthanc 且 ORTHANC_URL 指向本机时自动启动/复用，无需单独起；
-# 仅在只想单独起内核时手动执行（后端用 npm run dev:nodemon）：
+# npm run dev 会在 ORTHANC_URL 指向本机时自动启动/复用，无需单独起；
+# 仅在只想单独起内核时手动执行（后端用 npm start）：
 ./start-orthanc.sh              # 或 powershell ./start-orthanc.ps1
 # HTTP 8042 / DICOM C-STORE 4242 / AET HS_PACS
 
@@ -420,21 +433,20 @@ npm run dev:stop                # 默认 3001(后端) / 8042(Orthanc HTTP) / 424
 node scripts/stop.js 3001       # 只收指定端口，可传多个；退出码 1 = 仍有端口未释放
 
 # 前端（packages/web）
-npm run dev                     # Vite，端口 8091，/sf-web 代理到后端 3001
+npm run dev                     # Vite，端口 8090，/sf-web 代理到后端 3001
 ```
 
-后端模式由 `.env` 的 `PACS_BACKEND` 切换：代码默认 `mini`（`config/orthanc.js`，DB+磁盘，保证未部署 Orthanc 时仍可运行）/ `orthanc`（经 OrthancClient 代理到 Orthanc 内核；本仓库 `.env` 设为 orthanc）。测试经 `test-runner.js` 强制 `PACS_BACKEND=mini` 隔离。
+后端只有 Orthanc 一条影像链路：`PacsService` 作为门面直接转发 `OrthancPacs`，mini-PACS（磁盘+MySQL）及其开关 `PACS_BACKEND` 已下线。影像索引表 `pacs_studies` / `pacs_series` / `pacs_instances` 及 `uploads/pacs` 目录同步移除，影像统一存于 Orthanc（`StorageDirectory` + `IndexDirectory`）。测试经 `test-runner.js` 固定 `NODE_ENV=test`，不再覆盖 PACS 后端。
 
 ### 本期新增验证命令
 
 ```bash
-# packages/backend：每个测试文件单独运行，禁止全量测试；test-runner 固定 NODE_ENV=test、PACS_BACKEND=mini
+# packages/backend：test-runner 固定 NODE_ENV=test；需本地 Orthanc 在跑的用例已标注
 node test-runner.js __tests__/health.test.js --runInBand --silent
 node test-runner.js __tests__/pacsWorkflow.test.js --runInBand --silent
 node test-runner.js __tests__/mpps.test.js --runInBand --silent
 node test-runner.js __tests__/pacsReports.test.js --runInBand --silent
 node test-runner.js __tests__/dicomAnnotations.test.js --runInBand --silent
-node test-runner.js __tests__/pacs.test.js --runInBand --silent
 node test-runner.js __tests__/security.test.js --runInBand --silent
 
 # packages/web：类型检查、测试与生产构建
@@ -461,7 +473,8 @@ node scripts/restorePacs.js --from /tmp/not-a-real-backup
 ## 附录 C · 安全 caution（务必遵守）
 
 - `scripts/initAdmin.js` 是**破坏性**脚本（`DROP DATABASE`）——**严禁**对现有库运行。
-- `__tests__/pacs.test.js` 当前通过 `cleanupPacsTestData` 按测试生成的精确 UID/账号清理，但全量套件仍包含其他共享库测试——**不要**跑全量测试套件，只单独跑目标测试文件。
+- 后端测试已改为直接跑本地 Orthanc（`NODE_ENV=test`）。会写入影像的用例（`dicomAnnotations` / `pacsSurface`）在 cleanup 阶段调用 `PacsService.deleteStudy` 删除自己写入的检查，测试跑完不会在检查列表里留下 `Dicom^Annotation` / `Surface^Phantom` 残留；仍建议只跑目标测试文件，避免并发用例互相污染共享业务表。
+- 历史上已堆积的测试影像（早期 cleanup 只删 MySQL 行、未删 Orthanc）用 `node scripts/cleanTestStudies.js` 查看、加 `--yes` 删除；Orthanc 的 `DELETE /studies/{id}` 只认内部 ID，需先 `/tools/lookup` 把 DICOM UID 映射过去。
 - `packages/backend/.env` 已 `git rm --cached` 停止跟踪，本地 JWT/Orthanc 凭据已轮换；旧值仍存在于 Git 历史，生产前需按组织流程处理历史泄露。
 - 样例/真实 CT 影像**仅本地测试用**；Orthanc 当前 loopback 绑定、未开认证，仅供本地联调。
 

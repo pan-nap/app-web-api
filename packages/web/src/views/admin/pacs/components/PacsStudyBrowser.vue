@@ -20,37 +20,71 @@
       </div>
     </header>
 
-    <div class="browser-tabs" role="tablist" aria-label="浏览内容">
-      <button
-        id="pacs-series-tab"
-        class="browser-tab"
-        type="button"
-        role="tab"
-        aria-controls="pacs-series-panel"
-        :aria-selected="activeTab === 'series'"
-        :class="{ 'is-active': activeTab === 'series' }"
-        @click="activeTab = 'series'"
-      >
-        序列
-        <span class="tab-count">{{ seriesList.length }}</span>
-      </button>
-      <button
-        id="pacs-history-tab"
-        class="browser-tab"
-        type="button"
-        role="tab"
-        aria-controls="pacs-history-panel"
-        :aria-selected="activeTab === 'history'"
-        :class="{ 'is-active': activeTab === 'history' }"
-        @click="activeTab = 'history'"
-      >
-        关联&amp;历史
-        <span class="tab-count">{{ studies.length }}</span>
-      </button>
-    </div>
-
     <div v-loading="loading" class="browser-content">
-      <section v-if="activeTab === 'series'" id="pacs-series-panel" class="series-panel" role="tabpanel" aria-labelledby="pacs-series-tab">
+      <section class="study-panel" aria-label="检查列表">
+        <div class="panel-head">
+          <PacsIcon name="history" :size="12" class="panel-mark" />
+          <span class="panel-title">检查</span>
+          <span class="panel-count">{{ studies.length }}</span>
+        </div>
+        <form class="filter-row" aria-label="检查筛选" @submit.prevent="handleQuery">
+          <label class="filter-field patient-field" for="pacs-patient-id">
+            <span class="sr-only">患者 ID</span>
+            <input
+              id="pacs-patient-id"
+              v-model="patientId"
+              type="search"
+              autocomplete="off"
+              placeholder="患者 ID"
+              @keydown.enter.prevent="handleQuery"
+            />
+          </label>
+          <label class="filter-field date-field" for="pacs-study-date">
+            <span class="sr-only">检查日期</span>
+            <input id="pacs-study-date" v-model="studyDate" type="date" />
+          </label>
+          <button class="search-button" type="submit" aria-label="查询检查" title="查询检查">
+            <PacsIcon name="history" :size="13" />
+          </button>
+        </form>
+        <div v-if="studies.length" class="study-list" aria-label="检查列表">
+          <button
+            v-for="study in studies"
+            :key="study.studyInstanceUid"
+            class="study-card"
+            type="button"
+            :class="{ 'is-active': study.studyInstanceUid === currentStudyUid }"
+            :aria-pressed="study.studyInstanceUid === currentStudyUid"
+            :aria-label="studyCardLabel(study)"
+            @click="emit('select-study', study.studyInstanceUid)"
+          >
+            <span class="study-card-topline">
+              <strong>{{ formatStudyDate(study.studyDate) }}</strong>
+              <span v-if="study.studyInstanceUid === currentStudyUid" class="current-badge">当前</span>
+            </span>
+            <span class="study-card-modality">
+              <span v-for="modality in getStudyModalities(study)" :key="modality" class="modality-badge">
+                {{ modality }}
+              </span>
+              <span v-if="!getStudyModalities(study).length" class="modality-badge">影像</span>
+              <span class="study-card-time">{{ study.studyTime || "--:--" }}</span>
+            </span>
+            <span class="study-card-desc">{{ study.accessionNumber || study.patientName || "检查" }}</span>
+            <span class="study-card-count"> {{ study.numberOfSeries ?? 0 }} 序列 · {{ study.numberOfInstances ?? 0 }} 图像 </span>
+          </button>
+        </div>
+        <div v-else class="empty-state">
+          <PacsIcon name="history" :size="22" />
+          <span>暂无检查</span>
+        </div>
+      </section>
+
+      <section class="series-panel" aria-label="当前检查的序列">
+        <div class="panel-head">
+          <PacsIcon name="series" :size="12" class="panel-mark" />
+          <span class="panel-title">序列</span>
+          <span class="panel-count">{{ seriesList.length }}</span>
+        </div>
         <div class="list-summary">共 {{ seriesList.length }} 个序列，{{ totalImages }} 个影像</div>
         <div v-if="seriesList.length" class="series-list" aria-label="序列列表">
           <button
@@ -92,60 +126,6 @@
           <span>{{ currentStudy ? "暂无序列" : "请先选择检查" }}</span>
         </div>
       </section>
-
-      <section v-else id="pacs-history-panel" class="history-panel" role="tabpanel" aria-labelledby="pacs-history-tab">
-        <form class="filter-row" aria-label="检查筛选" @submit.prevent="handleQuery">
-          <label class="filter-field patient-field" for="pacs-patient-id">
-            <span class="sr-only">患者 ID</span>
-            <input
-              id="pacs-patient-id"
-              v-model="patientId"
-              type="search"
-              autocomplete="off"
-              placeholder="患者 ID"
-              @keydown.enter.prevent="handleQuery"
-            />
-          </label>
-          <label class="filter-field date-field" for="pacs-study-date">
-            <span class="sr-only">检查日期</span>
-            <input id="pacs-study-date" v-model="studyDate" type="date" />
-          </label>
-          <button class="search-button" type="submit" aria-label="查询检查" title="查询检查">
-            <PacsIcon name="history" :size="13" />
-          </button>
-        </form>
-        <div class="list-summary">关联及历史检查 {{ studies.length }} 项</div>
-        <div v-if="studies.length" class="history-list" aria-label="历史检查列表">
-          <button
-            v-for="study in studies"
-            :key="study.studyInstanceUid"
-            class="history-card"
-            type="button"
-            :class="{ 'is-active': study.studyInstanceUid === currentStudyUid }"
-            :aria-pressed="study.studyInstanceUid === currentStudyUid"
-            :aria-label="historyCardLabel(study)"
-            @click="emit('select-study', study.studyInstanceUid)"
-          >
-            <span class="history-topline">
-              <strong>{{ formatStudyDate(study.studyDate) }}</strong>
-              <span v-if="study.studyInstanceUid === currentStudyUid" class="current-badge">当前</span>
-            </span>
-            <span class="history-modality">
-              <span v-for="modality in getStudyModalities(study)" :key="modality" class="modality-badge">
-                {{ modality }}
-              </span>
-              <span v-if="!getStudyModalities(study).length" class="modality-badge">影像</span>
-              <span class="history-time">{{ study.studyTime || "--:--" }}</span>
-            </span>
-            <span class="history-description">{{ study.accessionNumber || study.patientName || "检查" }}</span>
-            <span class="history-count"> {{ study.numberOfSeries ?? 0 }} 序列 · {{ study.numberOfInstances ?? 0 }} 图像 </span>
-          </button>
-        </div>
-        <div v-else class="empty-state">
-          <PacsIcon name="history" :size="22" />
-          <span>暂无关联或历史检查</span>
-        </div>
-      </section>
     </div>
 
     <footer class="browser-footer">
@@ -182,7 +162,6 @@ const emit = defineEmits<{
   (event: "query", payload: { patientId?: string; studyDate?: string }): void;
 }>();
 
-const activeTab = ref<"series" | "history">("series");
 const patientId = ref("");
 const studyDate = ref("");
 const failedThumbnails = ref(new Set<string>());
@@ -224,7 +203,7 @@ function seriesCardLabel(series: PacsSeries): string {
   return `序列 ${series.seriesNumber ?? "-"}，${series.modality || "影像"}，${getSeriesImageCount(series)} 个图像`;
 }
 
-function historyCardLabel(study: PacsStudy): string {
+function studyCardLabel(study: PacsStudy): string {
   return `${formatStudyDate(study.studyDate)} ${study.studyTime || ""}，${getStudyModalities(study).join("、") || "影像"}检查`;
 }
 
@@ -265,12 +244,12 @@ function handleQuery() {
 
 .study-title-row,
 .study-meta-row,
-.browser-tabs,
+.panel-head,
 .filter-row,
 .list-summary,
 .series-title-row,
-.history-topline,
-.history-modality {
+.study-card-topline,
+.study-card-modality {
   display: flex;
   align-items: center;
 }
@@ -339,55 +318,33 @@ function handleQuery() {
   font-style: normal;
 }
 
-.browser-tabs {
+.panel-head {
   flex: 0 0 auto;
-  gap: 16px;
-  height: 32px;
+  gap: 5px;
+  height: 26px;
   padding: 0 10px;
   border-bottom: 1px solid #46505d;
   background: #2a313b;
 }
 
-.browser-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: stretch;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: #98a3b0;
-  font: inherit;
+.panel-mark {
+  flex: 0 0 auto;
+  color: #9fc6ec;
+}
+
+.panel-title {
+  color: #c4ccd6;
   font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
+  font-weight: 600;
 }
 
-.browser-tab::after {
-  position: absolute;
-  right: 0;
-  bottom: -1px;
-  left: 0;
-  height: 2px;
-  background: transparent;
-  content: "";
-}
-
-.browser-tab.is-active {
-  color: #ffffff;
-}
-
-.browser-tab.is-active::after {
-  background: #2f7bd4;
-}
-
-.tab-count {
+.panel-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 14px;
   height: 14px;
+  margin-left: auto;
   padding: 0 4px;
   border-radius: 7px;
   background: #46505d;
@@ -396,15 +353,28 @@ function handleQuery() {
   line-height: 1;
 }
 
-.browser-tab.is-active .tab-count {
-  background: #2f7bd4;
-  color: #ffffff;
+.study-panel,
+.series-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 
-.browser-tab:focus-visible,
+.study-panel {
+  flex: 0 1 46%;
+  min-height: 96px;
+  border-bottom: 1px solid #46505d;
+}
+
+.series-panel {
+  flex: 1 1 54%;
+  min-height: 96px;
+}
+
 .search-button:focus-visible,
 .series-card:focus-visible,
-.history-card:focus-visible,
+.study-card:focus-visible,
 .filter-field:focus-within {
   outline: 1px solid #3f7fbf;
   outline-offset: -1px;
@@ -479,7 +449,16 @@ function handleQuery() {
 }
 
 .browser-content {
+  display: flex;
   flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.study-list,
+.series-list {
+  flex: 1 1 auto;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
@@ -487,20 +466,24 @@ function handleQuery() {
   scrollbar-width: thin;
 }
 
-.browser-content::-webkit-scrollbar {
+.study-list::-webkit-scrollbar,
+.series-list::-webkit-scrollbar {
   width: 6px;
 }
 
-.browser-content::-webkit-scrollbar-thumb {
+.study-list::-webkit-scrollbar-thumb,
+.series-list::-webkit-scrollbar-thumb {
   border-radius: 3px;
   background: #526070;
 }
 
-.browser-content::-webkit-scrollbar-track {
+.study-list::-webkit-scrollbar-track,
+.series-list::-webkit-scrollbar-track {
   background: #2a313b;
 }
 
 .list-summary {
+  flex: 0 0 auto;
   min-height: 26px;
   padding: 0 10px;
   border-bottom: 1px solid #3d4753;
@@ -509,7 +492,7 @@ function handleQuery() {
 }
 
 .series-list,
-.history-list {
+.study-list {
   display: grid;
   gap: 3px;
   padding: 4px 6px 8px;
@@ -535,13 +518,13 @@ function handleQuery() {
 }
 
 .series-card:hover,
-.history-card:hover {
+.study-card:hover {
   border-color: #5b6879;
   background: #3e4856;
 }
 
 .series-card.is-active,
-.history-card.is-active {
+.study-card.is-active {
   border-color: #3f7fbf;
   background: #26405c;
   box-shadow: inset 2px 0 #3f7fbf;
@@ -607,8 +590,8 @@ function handleQuery() {
 }
 
 .series-detail,
-.history-count,
-.history-time {
+.study-card-count,
+.study-card-time {
   color: #98a3b0;
   font-size: 9px;
   font-variant-numeric: tabular-nums;
@@ -619,7 +602,7 @@ function handleQuery() {
   color: #a9c8e8;
 }
 
-.history-card {
+.study-card {
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -634,13 +617,13 @@ function handleQuery() {
   cursor: pointer;
 }
 
-.history-topline,
-.history-modality {
+.study-card-topline,
+.study-card-modality {
   justify-content: space-between;
   gap: 6px;
 }
 
-.history-topline strong {
+.study-card-topline strong {
   color: #eef2f6;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -658,15 +641,15 @@ function handleQuery() {
   line-height: 1;
 }
 
-.history-modality {
+.study-card-modality {
   justify-content: flex-start;
 }
 
-.history-time {
+.study-card-time {
   margin-left: auto;
 }
 
-.history-description {
+.study-card-desc {
   overflow: hidden;
   color: #c4ccd6;
   font-size: 11px;

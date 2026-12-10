@@ -103,6 +103,10 @@ afterAll(async () => {
   await cleanupPacsTestData({ studyUids: [...studyUids], userId: testUserId });
   if (testUserId) await EmployeeModel.delete(testUserId);
   for (const uid of studyUids) {
+    // 测试体模同样写入了真实 Orthanc，不删除会在检查列表里留下 Surface^Phantom 残留
+    await PacsService.deleteStudy(uid).catch((error) => {
+      console.warn(`[pacsSurface.test] Orthanc 测试数据清理失败 ${uid}:`, error.message);
+    });
     await fs.rm(path.join(surfaceRoot, uid), { recursive: true, force: true });
   }
   await closePacsPool();

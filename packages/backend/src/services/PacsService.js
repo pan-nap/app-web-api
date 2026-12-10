@@ -13,5 +13,7 @@ export default {
   queryStudies: (filters) => OrthancPacs.queryStudies(filters),
   getStudy: (studyUid) => OrthancPacs.getStudy(studyUid),
   getInstanceBuffer: (studyUid, sopUid) => OrthancPacs.getInstanceBuffer(studyUid, sopUid),
+  // 仅测试清理与运维脚本使用，不对应任何 HTTP 路由
+  deleteStudy: (studyUid) => OrthancPacs.deleteStudy(studyUid),
   stats: () => OrthancPacs.stats(),
 };

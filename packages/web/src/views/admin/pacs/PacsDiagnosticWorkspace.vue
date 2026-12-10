@@ -1105,14 +1105,26 @@ function clearViewerData() {
   annotationMutationGeneration++;
   readWindowPresets();
 }
-async function loadThumbnails(study: PacsStudy) {
-  study.series?.forEach((series) => {
-    const first = [...(series.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0))[0];
+// 非影像对象（PR/SR/SEG 等）不含像素，预览接口会返回 415 Unsupported Media Type，渲染也无法出图，
+// 因此直接从序列列表中排除，不参与缩略图请求与视口加载。
+const NON_IMAGE_MODALITIES = new Set(["PR", "SR", "SEG", "KO", "REG", "RTPLAN", "RTSTRUCT", "FID"]);
+
+function isRenderableSeries(series: PacsSeries): boolean {
+  return !NON_IMAGE_MODALITIES.has(
+    String(series.modality || "")
+      .trim()
+      .toUpperCase()
+  );
+}
+
+async function loadThumbnails(studyUid: string, series: PacsSeries[]) {
+  series.forEach((item) => {
+    const first = [...(item.instances || [])].sort((a, b) => Number(a.instanceNumber || 0) - Number(b.instanceNumber || 0))[0];
     if (!first?.sopInstanceUid) return;
     void pacsStore
-      .getInstancePreview(study.studyInstanceUid, first.sopInstanceUid)
+      .getInstancePreview(studyUid, first.sopInstanceUid)
       .then((url) => {
-        if (!unmounted && currentStudyUid.value === study.studyInstanceUid) thumbnails.value[series.seriesInstanceUid] = url;
+        if (!unmounted && currentStudyUid.value === studyUid) thumbnails.value[item.seriesInstanceUid] = url;
       })
       .catch((error) => console.warn("[PACS] 序列缩略图加载失败:", error));
   });
@@ -1129,13 +1141,18 @@ async function loadStudy(studyUid?: string) {
     const targetUid = studyUid || studies.value[0]?.studyInstanceUid || "";
     const study = targetUid ? await pacsStore.getStudy(targetUid) : null;
     if (requestToken !== studyRequestGeneration || unmounted || !study) return;
-    currentStudy.value = study;
+    const visibleSeries = (study.series || []).filter(isRenderableSeries);
+    currentStudy.value = {
+      ...study,
+      // 顶部 modality 徽标同步只反映可渲染序列，避免出现 PR 而序列列表里找不到对应项
+      modalities: [...new Set(visibleSeries.map((item) => item.modality).filter((item): item is string => Boolean(item)))]
+    };
     currentStudyUid.value = study.studyInstanceUid;
     reportStudyUid.value = study.studyInstanceUid;
-    seriesList.value = study.series || [];
+    seriesList.value = visibleSeries;
     thumbnails.value = {};
     updatePatientInfo(study);
-    void loadThumbnails(study);
+    void loadThumbnails(study.studyInstanceUid, seriesList.value);
     const primary = [...seriesList.value].sort((a, b) => (b.numberOfInstances || 0) - (a.numberOfInstances || 0))[0];
     if (!primary) {
       clearViewerData();

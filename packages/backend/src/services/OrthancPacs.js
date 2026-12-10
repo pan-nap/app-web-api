@@ -144,7 +144,13 @@ const OrthancPacs = {
     if (studyDate) params.StudyDate = studyDate;
     if (modality) params.ModalitiesInStudy = modality;
     const models = await OrthancClient.dicomwebStudies(params);
-    return (models || []).map(mapQidoStudy);
+    // DICOMweb 返回的是 Orthanc 内部入库顺序，不等于临床时间顺序；
+    // 按检查日期/时间倒序，使最新检查排在列表首位（前端默认加载第一条）。
+    return (models || []).map(mapQidoStudy).sort((a, b) => {
+      const left = `${a.studyDate || ''}${a.studyTime || ''}`;
+      const right = `${b.studyDate || ''}${b.studyTime || ''}`;
+      return right.localeCompare(left);
+    });
   },
 
   // 检查详情：study + series + instances，映射为 mini getStudy 结构
@@ -193,6 +199,14 @@ const OrthancPacs = {
     const tags = await OrthancClient.getInstanceTags(instanceId);
     if (str(tags.StudyInstanceUID) !== studyUid || str(tags.SOPInstanceUID) !== sopUid) return null;
     return OrthancClient.getInstanceFile(instanceId);
+  },
+
+  // 删除检查（含全部序列与实例）。测试清理与运维脚本使用，不对外暴露路由。
+  async deleteStudy(studyUid) {
+    const studyId = await resolveId(studyUid, 'Study');
+    if (!studyId) return false;
+    await OrthancClient.deleteStudy(studyId);
+    return true;
   },
 
   async stats() {

@@ -132,6 +132,12 @@ async function cleanupTestStudies() {
       await connection.query(`DELETE FROM ${table} WHERE ${studyColumn} IN (${placeholders})`, uids);
     }
   });
+  // 测试影像同样写入了真实 Orthanc，必须一并删除，否则每次跑测试都会残留一张 4x4 测试图
+  for (const uid of uids) {
+    await PacsService.deleteStudy(uid).catch((error) => {
+      console.warn(`[dicomAnnotations.test] Orthanc 测试数据清理失败 ${uid}:`, error.message);
+    });
+  }
   studies.clear();
 }
 
