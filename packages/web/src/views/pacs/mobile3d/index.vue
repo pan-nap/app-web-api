@@ -50,6 +50,7 @@ import { usePacsStore, buildImageId, type PacsSeries, type PacsStudy } from "@/s
 import { describeError } from "@/stores/pacsSurface";
 import VolumeOrbitTool from "@/views/admin/pacs/pacsVolumeOrbitTool";
 import { setVolumePreviewQuality } from "@/views/admin/pacs/pacsVolumeQuality";
+import { applyVolumeVrtPreset } from "@/views/admin/pacs/pacsVolumePresets";
 import { applyObliqueCamera } from "./volumeCamera";
 import { clampProgress, describeSeries, parseMobile3dQuery, parseTokenFromHash, pickDisplaySeries, sortInstanceUids } from "./pacs3dParams";
 
@@ -217,9 +218,7 @@ async function loadSeries(series: PacsSeries) {
     }
     volume = created;
     await viewport.setVolumes([{ volumeId: created.volumeId }], true, true);
-    const modality = String(series.modality || "").toUpperCase();
-    const preset = modality === "CT" ? "CT-Bone" : modality === "MR" ? "MR-Default" : undefined;
-    if (preset) viewport.setProperties({ preset });
+    applyVolumeVrtPreset(viewport, String(series.modality || ""));
     applyObliqueCamera(viewport, created.dimensions as number[], created.spacing as number[]);
     volumeReady.value = true;
     streamVolume(created, imageIds.length);

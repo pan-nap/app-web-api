@@ -205,6 +205,7 @@ import PacsStudyBrowser from "./components/PacsStudyBrowser.vue";
 import PacsToolPanel from "./components/PacsToolPanel.vue";
 import VolumeOrbitTool from "./pacsVolumeOrbitTool";
 import { setVolumePreviewQuality } from "./pacsVolumeQuality";
+import { applyVolumeVrtPreset } from "./pacsVolumePresets";
 import {
   CT_WINDOW_PRESETS,
   MPR_ORIENTATION_LABELS,
@@ -827,10 +828,9 @@ async function activateViewport(mode: ViewerMode): Promise<boolean> {
         await volumeViewport.setVolumes([{ volumeId: currentVolume.volumeId }], true, true);
         if (mode === "mpr") (volumeViewport as csTypes.IVolumeViewport).setOrientation(mprOrientationMap[slots[index]!.orientation]);
         else {
-          const modality = String(currentSeries.value?.modality || "").toUpperCase();
-          const preset = modality === "CT" ? "CT-Bone" : modality === "MR" ? "MR-Default" : undefined;
+          // 骨骼预设优先：内置 CT-Bone 的低值段有半透明残留，会糊成"红色皮肤"，改用去雾的骨骼曲线
           // 静止画面用默认采样精度保证清晰度，拖拽期间由 VolumeOrbitTool 临时降采样换流畅
-          if (preset) volumeViewport.setProperties({ preset });
+          applyVolumeVrtPreset(volumeViewport, String(currentSeries.value?.modality || ""));
         }
       })
     );
@@ -1264,6 +1264,10 @@ function applyWindow(index: number | string, mode: ViewerMode = viewerMode.value
   currentWindowIndex.value = String(index);
   if (!preset) return;
   const voiRange = { lower: preset.center - preset.width / 2, upper: preset.center + preset.width / 2 };
+  // 3D 视口的传递函数以 HU 为坐标（见 pacsVolumePresets），再设 voiRange 会被
+  // RGBTransferFunction.setRange() 重新归一化、把骨骼曲线压扁，因此 3D 下暂不参与窗宽窗位；
+  // 切回 STACK/MPR 时 activateViewport 会重建视口并在此重新应用所选窗值。
+  if (mode === "3d") return;
   viewports.forEach((viewport) => {
     if (mode === "stack" || mode === "cine") (viewport as csTypes.IStackViewport).setProperties({ voiRange });
     else (viewport as csTypes.IBaseVolumeViewport).setProperties({ voiRange });
