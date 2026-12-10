@@ -49,10 +49,15 @@ import dicomImageLoader from "@cornerstonejs/dicom-image-loader";
 import { usePacsStore, buildImageId, type PacsSeries, type PacsStudy } from "@/stores/pacs";
 import { describeError } from "@/stores/pacsSurface";
 import VolumeOrbitTool from "@/views/admin/pacs/pacsVolumeOrbitTool";
+import { setVolumePreviewQuality } from "@/views/admin/pacs/pacsVolumeQuality";
 import { applyObliqueCamera } from "./volumeCamera";
 import { clampProgress, describeSeries, parseMobile3dQuery, parseTokenFromHash, pickDisplaySeries, sortInstanceUids } from "./pacs3dParams";
 
 type Volume = csTypes.IImageVolume;
+
+// 手机 GPU 比桌面端弱、屏幕小且画质损失感知低，交互期用更激进的降采样换手感。
+// 桌面端保留工具默认值（DEFAULT_INTERACTIVE_SAMPLE_FACTOR）。
+const MOBILE_INTERACTIVE_SAMPLE_FACTOR = 12;
 
 const pacsStore = usePacsStore();
 const viewportRef = ref<HTMLDivElement | null>(null);
@@ -155,6 +160,7 @@ function destroyVolume() {
 
 function teardown() {
   disposed = true;
+  setVolumePreviewQuality(false);
   if (renderFrame) cancelAnimationFrame(renderFrame);
   renderFrame = 0;
   resizeObserver?.disconnect();
@@ -326,10 +332,14 @@ async function bootstrap() {
       defaultOptions: { background: [0, 0, 0] } as csTypes.ViewportInputOptions
     });
     viewport = renderingEngine.getViewport<csTypes.IVolumeViewport>(viewportId);
+    // 移动端全页只有 3D，直接开启体积级降采样：纹理与步数成本在手机 GPU 上更敏感
+    setVolumePreviewQuality(true);
 
     toolGroup = ToolGroupManager.createToolGroup(`mobile3dTools-${instanceId}`);
     if (!toolGroup) throw new Error("无法创建工具组");
     toolGroup.addTool(VolumeOrbitTool.toolName);
+    // 必须在 setToolActive 前写入：setToolConfiguration 直接 merge 到工具实例的 configuration
+    toolGroup.setToolConfiguration(VolumeOrbitTool.toolName, { interactiveSampleFactor: MOBILE_INTERACTIVE_SAMPLE_FACTOR });
     toolGroup.addViewport(viewportId, renderingEngine.id);
     // 单指/左键拖动旋转；滚轮沿用 VolumeOrbitTool 内部的平行投影缩放分支
     toolGroup.setToolActive(VolumeOrbitTool.toolName, {

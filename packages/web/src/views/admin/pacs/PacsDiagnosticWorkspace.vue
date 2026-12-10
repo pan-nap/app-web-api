@@ -204,6 +204,7 @@ import PacsReportPanel from "./components/PacsReportPanel.vue";
 import PacsStudyBrowser from "./components/PacsStudyBrowser.vue";
 import PacsToolPanel from "./components/PacsToolPanel.vue";
 import VolumeOrbitTool from "./pacsVolumeOrbitTool";
+import { setVolumePreviewQuality } from "./pacsVolumeQuality";
 import {
   CT_WINDOW_PRESETS,
   MPR_ORIENTATION_LABELS,
@@ -448,7 +449,10 @@ function slotLabel(slot: ViewportSlot) {
 }
 async function ensureInit() {
   if (csReady) return;
-  await coreInit();
+  // 3D 预览常态启用体积级降采样（见 pacsVolumeQuality），画质指示器会恒亮 "Low Fidelity"
+  // 并压在视口右上角的导入/导出/保存/退出按钮上，与移动端 3D 页保持一致直接关闭；
+  // 它只影响提示叠层，不影响降采样与渲染性能。debug 是该版本配置类型的必填项。
+  await coreInit({ dangerouslyDisableFidelityIndicator: true, debug: {} });
   await toolsInit();
   dicomImageLoader.init({ maxWebWorkers: 1, useLegacyMetadataProvider: true });
   dicomImageLoader.internal.setOptions({
@@ -789,6 +793,8 @@ async function activateViewport(mode: ViewerMode): Promise<boolean> {
   const seriesToken = seriesGeneration;
   stopCine();
   disposeViewport();
+  // 3D 预览启用体积级降采样换流畅度；MPR 保持全量分辨率供诊断，因此按模式开关
+  setVolumePreviewQuality(mode === "3d");
   const activationToken = viewportGeneration;
   currentActivationToken = activationToken;
   viewerMode.value = mode;
@@ -1661,6 +1667,7 @@ onBeforeUnmount(() => {
   stopCine();
   releaseVolume();
   disposeViewport();
+  setVolumePreviewQuality(false);
   ToolGroupManager.destroyToolGroup(TOOL_GROUP_ID);
   toolGroup = null;
   renderingEngine?.destroy();

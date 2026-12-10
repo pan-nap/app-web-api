@@ -4,8 +4,9 @@ import { getEnabledElement } from "@cornerstonejs/core";
 const DEFAULT_RADIANS_PER_PIXEL = 0.0045;
 // 俯仰上限，避免相机越过极点导致 viewUp 与视线共线、视图矩阵退化
 const MAX_ELEVATION = (85 * Math.PI) / 180;
-// 拖拽期间的采样间隔倍数：用更低精度换流畅度，松手后恢复精确渲染
-const INTERACTIVE_SAMPLE_FACTOR = 3;
+// 拖拽期间的采样间隔倍数：用更低精度换流畅度，松手后恢复精确渲染（倍率 1 = 不降采样）。
+// 这是桌面端默认值；移动端在 mobile3d 页通过 setToolConfiguration 覆盖成更激进的倍率。
+export const DEFAULT_INTERACTIVE_SAMPLE_FACTOR = 8;
 // 每格滚轮把相机到焦点的距离乘以该系数：向上滚（direction=-1）取倒数即拉近放大
 const ZOOM_FACTOR_PER_NOTCH = 0.85;
 // 相机距离相对体积包围球半径的允许范围：过近会钻进体积内部，过远则退化成一个小点
@@ -23,11 +24,6 @@ interface OrbitCamera {
   parallelProjection?: boolean;
 }
 
-interface VolumeMapper {
-  getSampleDistance?: () => number;
-  setSampleDistance?: (value: number) => void;
-}
-
 interface VolumeImageData {
   dimensions?: number[];
   spacing?: number[];
@@ -36,9 +32,19 @@ interface VolumeImageData {
 interface OrbitViewport {
   getCamera?: () => OrbitCamera;
   setCamera?: (camera: Record<string, unknown>) => void;
+  setProperties?: (properties: Record<string, unknown>) => void;
   render?: () => void;
-  getDefaultActor?: () => { actor?: { getMapper?: () => VolumeMapper } } | undefined;
   getImageData?: () => VolumeImageData | undefined;
+}
+
+/**
+ * 解析实例级的交互期采样倍率：非法值（NaN / 小于 1）回落到桌面端默认值，
+ * 允许显式传 1 关闭交互期降采样，以支持两端各自调优。
+ */
+export function resolveInteractiveSampleFactor(configuration?: { interactiveSampleFactor?: unknown }): number {
+  const configured = Number(configuration?.interactiveSampleFactor);
+  if (!Number.isFinite(configured) || configured < 1) return DEFAULT_INTERACTIVE_SAMPLE_FACTOR;
+  return configured;
 }
 
 // 体积包围球半径，用于把缩放距离钳制在合理区间
@@ -75,7 +81,10 @@ class VolumeOrbitTool extends BaseTool {
     toolProps: Record<string, unknown> = {},
     defaultToolProps: Record<string, unknown> = {
       supportedInteractionTypes: ["Mouse", "Touch"],
-      configuration: { radiansPerPixel: DEFAULT_RADIANS_PER_PIXEL }
+      configuration: {
+        radiansPerPixel: DEFAULT_RADIANS_PER_PIXEL,
+        interactiveSampleFactor: DEFAULT_INTERACTIVE_SAMPLE_FACTOR
+      }
     }
   ) {
     super(toolProps as any, defaultToolProps as any);
@@ -219,21 +228,28 @@ class VolumeOrbitTool extends BaseTool {
     viewport.render?.();
   }
 
+  /**
+   * 拖拽期降采样换流畅度。
+   * 5.19 的 3D 渲染路径在纹理重绑时用「idle 倍率」重算 mapper 采样步长，直接调用
+   * mapper.setSampleDistance() 会被覆盖回默认值（这就是改倍率却没效果的原因）；
+   * 只有 sampleDistanceMultiplier 会被登记为 idle 倍率，重绑后依然生效。
+   */
   private downsampleDuringDrag(viewport: OrbitViewport): void {
     if (this.releaseSampleDistance) return;
-    const mapper = viewport.getDefaultActor?.()?.actor?.getMapper?.();
-    const originalSampleDistance = mapper?.getSampleDistance?.();
-    if (!mapper?.setSampleDistance || typeof originalSampleDistance !== "number" || !Number.isFinite(originalSampleDistance)) return;
-    mapper.setSampleDistance(originalSampleDistance * INTERACTIVE_SAMPLE_FACTOR);
+    if (typeof viewport.setProperties !== "function") return;
+    const factor = resolveInteractiveSampleFactor(this.configuration);
+    // 倍率为 1 表示显式关闭交互期降采样
+    if (factor <= 1) return;
+    viewport.setProperties({ sampleDistanceMultiplier: factor });
     const release = () => {
       document.removeEventListener("mouseup", release);
       document.removeEventListener("touchend", release);
       this.releaseSampleDistance = null;
       try {
-        mapper.setSampleDistance?.(originalSampleDistance);
+        viewport.setProperties?.({ sampleDistanceMultiplier: 1 });
         viewport.render?.();
       } catch {
-        // 视口销毁后 mapper 已失效，忽略
+        // 视口销毁后属性写入会失败，忽略
       }
     };
     this.releaseSampleDistance = release;
