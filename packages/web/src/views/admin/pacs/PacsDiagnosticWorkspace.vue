@@ -109,6 +109,7 @@
         :active-tool="activeTool"
         :window-presets="windowPresets"
         :current-window-index="currentWindowIndex"
+        :volume-preset="volumePresetId"
         :can-write="canWrite"
         :volume-available="!volumeModesUnavailableReason && !volumeBuilding"
         :busy="loading || switchingMode || volumeBuilding || saving"
@@ -128,6 +129,7 @@
         @layout-change="changeLayout"
         @orientation-change="changeMprOrientation"
         @window-change="applyWindow"
+        @volume-preset-change="applyVolumePreset"
         @tool-change="setActiveTool"
         @action="handleToolAction"
         @cine-fps-change="changeCineFps"
@@ -205,7 +207,7 @@ import PacsStudyBrowser from "./components/PacsStudyBrowser.vue";
 import PacsToolPanel from "./components/PacsToolPanel.vue";
 import VolumeOrbitTool from "./pacsVolumeOrbitTool";
 import { setVolumePreviewQuality } from "./pacsVolumeQuality";
-import { applyVolumeVrtPreset } from "./pacsVolumePresets";
+import { applyVolumeVrtPreset, DEFAULT_VOLUME_3D_PRESET_ID, resolveVolume3DPreset, type Volume3DPresetId } from "./pacsVolumePresets";
 import {
   CT_WINDOW_PRESETS,
   MPR_ORIENTATION_LABELS,
@@ -325,6 +327,8 @@ const layout = ref<ViewerLayout>("1x1");
 const toolsCollapsed = ref(false);
 const windowPresets = ref<WindowPreset[]>([]);
 const currentWindowIndex = ref("0");
+// 3D 体渲染档位：跨模式保持，切去 MPR/STACK 后再回到 3D 仍用上次所选
+const volumePresetId = ref<Volume3DPresetId>(DEFAULT_VOLUME_3D_PRESET_ID);
 const activeTool = ref(WindowLevelTool.toolName);
 const invert = ref(false);
 const mirror = ref(false);
@@ -830,7 +834,7 @@ async function activateViewport(mode: ViewerMode): Promise<boolean> {
         else {
           // 骨骼预设优先：内置 CT-Bone 的低值段有半透明残留，会糊成"红色皮肤"，改用去雾的骨骼曲线
           // 静止画面用默认采样精度保证清晰度，拖拽期间由 VolumeOrbitTool 临时降采样换流畅
-          applyVolumeVrtPreset(volumeViewport, String(currentSeries.value?.modality || ""));
+          applyVolumePresetTo(volumeViewport, volumePresetId.value);
         }
       })
     );
@@ -1258,6 +1262,30 @@ function readWindowPresets() {
   }
   if (!windowPresets.value.length) windowPresets.value = [...CT_WINDOW_PRESETS];
   currentWindowIndex.value = "0";
+}
+function setVolumeBlendMode(viewport: csTypes.IBaseVolumeViewport, mip: boolean) {
+  // 5.19 的 VolumeViewport3D.setBlendMode 是空实现（直接 return null），只能落到 vtk mapper 上改；
+  // 切回 VRT 必须显式还原 COMPOSITE，否则画面会一直像 MIP
+  const actor = (viewport as any).getDefaultActor?.()?.actor;
+  const mapper = actor?.getMapper?.();
+  if (typeof mapper?.setBlendMode !== "function") return;
+  mapper.setBlendMode(mip ? csEnums.BlendModes.MAXIMUM_INTENSITY_BLEND : csEnums.BlendModes.COMPOSITE);
+}
+function applyVolumePresetTo(viewport: csTypes.IBaseVolumeViewport, id: string) {
+  const option = resolveVolume3DPreset(id);
+  const modality = String(currentSeries.value?.modality || "");
+  // MIP 先设混合模式再换传递函数
+  if (modality.toUpperCase() === "CT") setVolumeBlendMode(viewport, option.blendMode === "mip");
+  applyVolumeVrtPreset(viewport, modality, id);
+  viewport.render();
+}
+function applyVolumePreset(id: string) {
+  const next = resolveVolume3DPreset(id).id;
+  volumePresetId.value = next;
+  // 只在 3D 模式下生效；MPR/STACK 视口不持有体渲染传递函数
+  if (viewerMode.value !== "3d") return;
+  viewports.forEach((viewport) => applyVolumePresetTo(viewport as csTypes.IBaseVolumeViewport, next));
+  updateViewportReadout();
 }
 function applyWindow(index: number | string, mode: ViewerMode = viewerMode.value) {
   const preset = windowPresets.value[Number(index)];

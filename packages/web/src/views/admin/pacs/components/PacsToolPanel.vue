@@ -77,8 +77,8 @@
               :model-value="currentWindowIndex"
               size="small"
               class="compact-select"
-              :disabled="busy"
-              title="选择预设窗宽窗位"
+              :disabled="busy || mode === '3d'"
+              :title="mode === '3d' ? '3D 体渲染使用传递函数，窗宽窗位不参与；请用下方「3D 渲染」' : '选择预设窗宽窗位'"
               @change="handleWindowChange"
             >
               <el-option
@@ -88,6 +88,19 @@
                 :value="String(index)"
                 :title="`中心 ${item.center} / 窗宽 ${item.width}`"
               />
+            </el-select>
+          </label>
+          <label v-if="mode === '3d'" class="selector-row">
+            <span>3D 渲染</span>
+            <el-select
+              :model-value="volumePreset"
+              size="small"
+              class="compact-select"
+              :disabled="busy"
+              title="选择 3D 体渲染传递函数方案"
+              @change="handleVolumePresetChange"
+            >
+              <el-option v-for="item in VOLUME_3D_PRESET_OPTIONS" :key="item.id" :label="item.label" :value="item.id" :title="item.hint" />
             </el-select>
           </label>
           <label class="selector-row">
@@ -252,6 +265,7 @@ import {
 } from "../pacsViewer";
 import PacsIcon from "../icons/PacsIcon.vue";
 import type { PacsIconName } from "../icons/pacsIcons";
+import { VOLUME_3D_PRESET_OPTIONS } from "../pacsVolumePresets";
 
 type PanelAction =
   | "reset"
@@ -319,6 +333,7 @@ const props = withDefaults(
     activeTool: string;
     windowPresets: { label: string; center: number; width: number }[];
     currentWindowIndex: string;
+    volumePreset: string;
     canWrite: boolean;
     volumeAvailable: boolean;
     busy: boolean;
@@ -345,6 +360,7 @@ const emit = defineEmits<{
   (event: "layout-change", value: ViewerLayout): void;
   (event: "orientation-change", value: MprOrientation): void;
   (event: "window-change", value: string): void;
+  (event: "volume-preset-change", value: string): void;
   (event: "tool-change", value: string): void;
   (event: "action", value: PanelAction): void;
   (event: "cine-fps-change", value: number): void;
@@ -503,6 +519,9 @@ function handleOrientationChange(value: MprOrientation) {
 
 function handleWindowChange(value: string) {
   emit("window-change", String(value));
+}
+function handleVolumePresetChange(value: string) {
+  emit("volume-preset-change", String(value));
 }
 
 function handleCineFpsChange(value: number | string) {
