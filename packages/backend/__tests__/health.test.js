@@ -13,7 +13,7 @@ describe('PACS 运维探针', () => {
     expect(response.text).toBe('ok\n');
   });
 
-  it('/readyz 在 mini 模式验证数据库就绪', async () => {
+  it('/readyz 验证数据库与 Orthanc 内核均就绪', async () => {
     const response = await request(app.callback()).get('/readyz');
     expect(response.status).toBe(200);
     expect(response.body).toEqual({

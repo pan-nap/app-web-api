@@ -1,5 +1,5 @@
 import HL7 from 'simple-hl7';
-import PacsModel from '#models/PacsModel';
+import PacsService from '#services/PacsService';
 import PacsWorkflowModel, { payloadHash } from '#models/PacsWorkflowModel';
 import { PacsWorkflowService, validateWorklist } from '#services/PacsWorkflowService';
 import { workflowConfig } from '#config/workflow';
@@ -131,7 +131,7 @@ const invalidMessageAck = (raw, message) => {
 };
 
 export class Hl7Service {
-  constructor(model = PacsWorkflowModel, workflow = new PacsWorkflowService(model), studies = PacsModel) {
+  constructor(model = PacsWorkflowModel, workflow = new PacsWorkflowService(model), studies = PacsService) {
     this.model = model;
     this.workflow = workflow;
     this.studies = studies;
@@ -200,9 +200,9 @@ export class Hl7Service {
 
   async processOru(report) {
     let study;
-    if (report.studyInstanceUid) study = await this.studies.findStudy(report.studyInstanceUid);
+    if (report.studyInstanceUid) study = await this.studies.getStudy(report.studyInstanceUid);
     if (!study) {
-      const studies = await this.studies.findStudies({ patientId: report.patientId });
+      const studies = await this.studies.queryStudies({ patientId: report.patientId });
       study = studies.find((item) => item.accessionNumber === report.accessionNumber) || null;
     }
     if (!study) throw new Error(`找不到 accession_number 对应的检查: ${report.accessionNumber}`);

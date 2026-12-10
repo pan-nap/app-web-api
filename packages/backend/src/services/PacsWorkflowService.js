@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { workflowConfig } from '#config/workflow';
-import PacsModel from '#models/PacsModel';
+import PacsService from '#services/PacsService';
 import PacsWorkflowModel, { MppsValidationError, WorklistNotFoundError } from '#models/PacsWorkflowModel';
 
 const DICOM_DATETIME = /^\d{14}(?:\.\d{1,6})?$/;
@@ -215,7 +215,8 @@ export class PacsWorkflowService {
   }
 
   async getStudyWorkflow(studyInstanceUid) {
-    const study = await PacsModel.findStudy(studyInstanceUid);
+    // 检查信息统一从 PACS 门面（Orthanc）取，不再读已下线的 pacs_studies 表。
+    const study = await PacsService.getStudy(studyInstanceUid);
     if (!study) return null;
     const worklist = await this.model.listWorklist({ studyInstanceUid });
     const performedSteps = await this.model.listMppsByStudy(studyInstanceUid);

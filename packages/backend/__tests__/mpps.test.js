@@ -79,11 +79,9 @@ afterAll(async () => {
   if (server) await server.close();
   await getConnectionWithCharset((connection) => connection.query('DELETE FROM pacs_mpps WHERE sop_instance_uid = ?', [sopUid]));
   await getConnectionWithCharset((connection) => connection.query('DELETE FROM pacs_worklist WHERE worklist_uid = ?', [worklistUid]));
-  await getConnectionWithCharset((connection) => connection.query('DELETE FROM pacs_studies WHERE study_instance_uid = ?', [studyUid]));
   for (const { suffix } of terminalCases) {
     await getConnectionWithCharset((connection) => connection.query('DELETE FROM pacs_mpps WHERE sop_instance_uid = ?', [`${sopUid}${suffix}`]));
     await getConnectionWithCharset((connection) => connection.query('DELETE FROM pacs_worklist WHERE worklist_uid = ?', [`${worklistUid}${suffix}`]));
-    await getConnectionWithCharset((connection) => connection.query('DELETE FROM pacs_studies WHERE study_instance_uid = ?', [`${studyUid}${suffix}`]));
   }
   await pool.end();
 });

@@ -147,9 +147,6 @@ afterAll(async () => {
     await getConnectionWithCharset((connection) => connection.query(
       `DELETE FROM pacs_reports WHERE study_uid IN (${studyUids.map(() => '?').join(',')})`, studyUids
     ));
-    await getConnectionWithCharset((connection) => connection.query(
-      `DELETE FROM pacs_studies WHERE study_instance_uid IN (${studyUids.map(() => '?').join(',')})`, studyUids
-    ));
   }
   if (originalReportUserId === undefined) delete process.env.HL7_REPORT_USER_ID;
   else process.env.HL7_REPORT_USER_ID = originalReportUserId;
@@ -436,16 +433,12 @@ describe('HL7 ORM/ORU、ACK 与幂等', () => {
     const studyUid = `1.2.826.0.1.3680043.10.999.${prefix}ORU`;
     const oruAccession = `${prefix}ORU`;
     studyUids.push(studyUid);
-    await getConnectionWithCharset((connection) => connection.query(
-      `INSERT INTO pacs_studies (study_instance_uid, patient_name, patient_id, patient_sex, accession_number)
-       VALUES (?, 'Test^Workflow', ?, 'O', ?)`, [studyUid, `${prefix}P1`, oruAccession]
-    ));
     const createFromHl7 = mockCreateFromHl7;
     createFromHl7.mockClear();
     const { Hl7Service } = await import('#services/Hl7Service');
     const hl7 = new Hl7Service(PacsWorkflowModel, service, {
-      findStudy: async (uid) => uid === studyUid ? { studyInstanceUid: uid, accessionNumber: oruAccession } : null,
-      findStudies: async () => [{ studyInstanceUid: studyUid, accessionNumber: oruAccession }],
+      getStudy: async (uid) => uid === studyUid ? { studyInstanceUid: uid, accessionNumber: oruAccession } : null,
+      queryStudies: async () => [{ studyInstanceUid: studyUid, accessionNumber: oruAccession }],
     });
     const controlId = `${prefix}ORU1`;
     controlIds.push(controlId);

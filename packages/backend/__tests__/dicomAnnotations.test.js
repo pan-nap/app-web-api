@@ -1,6 +1,4 @@
 import { Readable } from 'node:stream';
-import path from 'node:path';
-import fs from 'node:fs/promises';
 import * as dcmjs from 'dcmjs';
 import dicomAnnotationService, {
   DICOM_ANNOTATION_SOP_CLASS_UIDS,
@@ -14,7 +12,6 @@ import {
   listDicomAnnotationObjects,
 } from '../src/controllers/pacsController/dicomAnnotations.js';
 import { getConnectionWithCharset, pool } from '../src/config/database.js';
-import { storageRoot } from '../src/utils/pacsStorage.js';
 import { buildDicomFile, makeUid } from './fixtures/dicom.js';
 import { ensurePacsTables } from './helpers/pacsDb.js';
 
@@ -131,16 +128,10 @@ async function cleanupTestStudies() {
     for (const [table, studyColumn] of [
       ['pacs_dicom_annotation_objects', 'study_uid'],
       ['pacs_annotations', 'study_uid'],
-      ['pacs_instances', 'study_instance_uid'],
-      ['pacs_series', 'study_instance_uid'],
-      ['pacs_studies', 'study_instance_uid'],
     ]) {
       await connection.query(`DELETE FROM ${table} WHERE ${studyColumn} IN (${placeholders})`, uids);
     }
   });
-  await Promise.all(uids.map((uid) =>
-    fs.rm(path.join(storageRoot, uid), { recursive: true, force: true })
-  ));
   studies.clear();
 }
 
@@ -227,10 +218,8 @@ describe('DICOM GSPS/SR 批注交换', () => {
       format: 'GSPS',
       version: 1,
       direction: 'import',
-      storageBackend: 'mini',
       createdBy: 7,
     });
-    expect(objects[0].filePath).toContain(`${studyUid}/`);
   });
 
   it('SR 导出/回环：TID 1500 测量组和逐图形影像引用', async () => {

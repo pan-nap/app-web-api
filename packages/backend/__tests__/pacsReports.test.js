@@ -6,7 +6,6 @@ import { hashPassword } from '../src/utils/bcrypt.js';
 import { wrap } from '../src/utils/response.js';
 import EmployeeModel from '../src/models/EmployeeModel.js';
 import DocumentModel from '../src/models/DocumentModel.js';
-import PacsModel from '../src/models/PacsModel.js';
 import PacsReportModel from '../src/models/PacsReportModel.js';
 import PacsReportService from '../src/services/PacsReportService.js';
 import PacsService from '../src/services/PacsService.js';
@@ -20,6 +19,7 @@ import { getConnectionWithCharset, pool } from '../src/config/database.js';
 const fixturePrefix = `pr${Date.now()}${Math.floor(Math.random() * 10000)}`;
 const studyRoot = `2.25.${Date.now()}${Math.floor(Math.random() * 10000)}`;
 const studyUids = [];
+const studyFixtures = new Map();
 const userIds = [];
 let studySequence = 0;
 let users;
@@ -31,7 +31,8 @@ const doc = (text = '初始报告正文') => ({
 
 const createStudy = async () => {
   const studyUid = `${studyRoot}.${++studySequence}`;
-  await PacsModel.upsertStudy({
+  // 检查信息已改由 Orthanc 提供，测试用内存替身模拟 PACS 门面的返回。
+  studyFixtures.set(studyUid, {
     studyInstanceUid: studyUid,
     patientName: `报告测试-${fixturePrefix}`,
     patientId: fixturePrefix,
@@ -85,7 +86,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  jest.spyOn(PacsService, 'getStudy').mockImplementation((studyUid) => PacsModel.findStudy(studyUid));
+  jest.spyOn(PacsService, 'getStudy').mockImplementation(async (studyUid) => studyFixtures.get(studyUid) || null);
 });
 
 afterEach(() => {
@@ -97,7 +98,6 @@ afterAll(async () => {
     if (studyUids.length) {
       const placeholders = studyUids.map(() => '?').join(',');
       await connection.query(`DELETE FROM pacs_reports WHERE study_uid IN (${placeholders})`, studyUids);
-      await connection.query(`DELETE FROM pacs_studies WHERE study_instance_uid IN (${placeholders})`, studyUids);
     }
     if (userIds.length) {
       const placeholders = userIds.map(() => '?').join(',');

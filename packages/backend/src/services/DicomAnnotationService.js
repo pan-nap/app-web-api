@@ -4,8 +4,6 @@ import PacsService from '#services/PacsService';
 import annotationStore from '#services/AnnotationService';
 import PacsDicomAnnotationModel from '#models/PacsDicomAnnotationModel';
 import DicomAnnotationValidator from '#validators/DicomAnnotationValidator';
-import { isOrthancBackend } from '#config/orthanc';
-import { instanceRelPath } from '#utils/pacsStorage';
 
 const { DicomMessage, DicomMetaDictionary, datasetToBuffer } = dcmjs.data;
 const EXPLICIT_VR_LITTLE_ENDIAN = '1.2.840.10008.1.2.1';
@@ -639,7 +637,7 @@ class DicomAnnotationService {
   }
 
   async association(dataset, format, direction, createdBy, annotationUid = null) {
-    const storageBackend = isOrthancBackend() ? 'orthanc' : 'mini';
+    // 导出的 GSPS/SR 对象由 PacsService 归档进 Orthanc，本表只记录索引。
     return this.model.upsert({
       objectUid: dataset.SOPInstanceUID,
       studyUid: dataset.StudyInstanceUID,
@@ -648,10 +646,6 @@ class DicomAnnotationService {
       format,
       version: 1,
       direction,
-      storageBackend,
-      filePath: storageBackend === 'mini'
-        ? instanceRelPath(dataset.StudyInstanceUID, dataset.SeriesInstanceUID, dataset.SOPInstanceUID)
-        : null,
       createdBy,
     });
   }

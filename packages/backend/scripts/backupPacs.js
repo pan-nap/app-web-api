@@ -13,11 +13,10 @@ const BACKUP_FORMAT = 'pacs-backup';
 function usage() {
   console.log(`Usage: node scripts/backupPacs.js --output <new-backup-directory>
 
-Creates a MySQL dump and copies uploads/pacs, orthanc/storage and orthanc/db.
+Creates a MySQL dump and copies orthanc/storage and orthanc/db.
 The destination must not exist. Stop backend and Orthanc before backing up.
 Required environment: DB_HOST, DB_USER, DB_PASSWORD, DB_NAME.
-Optional environment: MYSQLDUMP_PATH, PACS_STORAGE_DIR, ORTHANC_STORAGE_DIR,
-ORTHANC_INDEX_DIR.`);
+Optional environment: MYSQLDUMP_PATH, ORTHANC_STORAGE_DIR, ORTHANC_INDEX_DIR.`);
 }
 
 function parseOptions(argv) {
@@ -69,12 +68,8 @@ function databaseConfig() {
 }
 
 function dataDirectories() {
+  // 影像本体只存在于 Orthanc，mini-PACS 的 uploads/pacs 已下线。
   return [
-    {
-      key: 'uploads-pacs',
-      source: path.resolve(process.env.PACS_STORAGE_DIR || path.join(backendRoot, 'uploads', 'pacs')),
-      destination: path.join('files', 'uploads', 'pacs'),
-    },
     {
       key: 'orthanc-storage',
       source: path.resolve(process.env.ORTHANC_STORAGE_DIR || path.join(backendRoot, 'orthanc', 'storage')),

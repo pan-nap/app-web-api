@@ -7,6 +7,9 @@ dist
 git_log.txt
 stats.html
 
+# 一次性迁移备份（含历史 PACS 元数据）
+packages/backend/scripts/db/backup/
+
 
 # local env files
 .env

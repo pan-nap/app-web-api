@@ -1,6 +1,6 @@
 // 本地开发启动器：一条命令同时拉起 Orthanc 内核与后端（nodemon）。
 // 规则：
-//   - PACS_BACKEND=orthanc 且 ORTHANC_URL 指向本机时，自动启动 packages/backend/orthanc/bin/Orthanc.exe；
+//   - ORTHANC_URL 指向本机时，自动启动 packages/backend/orthanc/bin/Orthanc.exe；
 //   - Orthanc 已在运行则直接复用（SQLite 索引目录不能多实例共享）；
 //   - 二进制缺失 / 启动超时只告警，不阻塞后端启动（PACS 接口会报错，其余功能可用）；
 //   - 退出（Ctrl+C 或后端进程结束）时一并关闭 Orthanc。
@@ -72,10 +72,6 @@ const shutdown = (code = 0) => {
 };
 
 const startOrthanc = async () => {
-  if (process.env.PACS_BACKEND !== 'orthanc') {
-    log(`PACS_BACKEND=${process.env.PACS_BACKEND || 'mini'}，跳过 Orthanc`);
-    return null;
-  }
   if (await reachable()) {
     log(`复用已在运行的 Orthanc: ${ORTHANC_URL}`);
     return null;

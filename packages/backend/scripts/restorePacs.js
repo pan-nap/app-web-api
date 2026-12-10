@@ -13,14 +13,8 @@ const MANIFEST_NAME = 'manifest.json';
 const BACKUP_FORMAT = 'pacs-backup';
 const CONFIRMATION = 'RESTORE';
 
+// 影像本体只存在于 Orthanc，mini-PACS 的 uploads/pacs 已下线。
 const DATA_SPECS = [
-  {
-    key: 'uploads-pacs',
-    backupRelative: 'files/uploads/pacs',
-    targetRelative: path.join('packages', 'backend', 'uploads', 'pacs'),
-    environment: 'PACS_STORAGE_DIR',
-    defaultDirectory: () => path.join(backendRoot, 'uploads', 'pacs'),
-  },
   {
     key: 'orthanc-storage',
     backupRelative: 'files/orthanc/storage',
@@ -44,7 +38,7 @@ This is destructive. Stop backend and Orthanc before restoring.
 Restore is refused unless the exact confirmation token RESTORE is supplied.
 The backup manifest, checksums, database name and target repository are validated
 before any database or filesystem change. Required environment: DB_HOST, DB_USER,
-DB_PASSWORD, DB_NAME. Optional: MYSQL_PATH, PACS_STORAGE_DIR, ORTHANC_STORAGE_DIR,
+DB_PASSWORD, DB_NAME. Optional: MYSQL_PATH, ORTHANC_STORAGE_DIR,
 ORTHANC_INDEX_DIR.`);
 }
 

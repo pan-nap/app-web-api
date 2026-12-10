@@ -6,7 +6,6 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node scripts/dev.js",
-    "dev:nodemon": "nodemon src/index.js",
     "dev:stop": "node scripts/stop.js",
     "ingestDicom": "node scripts/ingestDicom.js",
     "init-admin": "node scripts/initAdmin.js",

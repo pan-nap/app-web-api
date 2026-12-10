@@ -12,8 +12,8 @@ const jestPath = join(__dirname, 'node_modules', 'jest', 'bin', 'jest.js')
 const child = spawn('node', ['--experimental-vm-modules', jestPath, ...args], {
   stdio: 'inherit',
   cwd: __dirname,
-  // 测试强制走 mini-PACS（磁盘+MySQL），与 .env 的内核选择隔离；dotenv 不覆盖已存在的环境变量
-  env: { ...process.env, NODE_ENV: 'test', PACS_BACKEND: 'mini' }
+  // mini-PACS 已下线，测试与运行时一致走 Orthanc 内核；用例内部自行 mock 或依赖本地 Orthanc。
+  env: { ...process.env, NODE_ENV: 'test' }
 })
 
 child.on('exit', (code) => {

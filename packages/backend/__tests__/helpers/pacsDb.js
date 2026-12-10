@@ -1,7 +1,4 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { getConnectionWithCharset, pool } from '#config/database';
-import { storageRoot } from '#utils/pacsStorage';
 import { pacsTables } from '../../scripts/pacsSchema.js';
 
 // 幂等建表：让 PACS 测试不依赖手动跑过迁移脚本。
@@ -11,10 +8,9 @@ export async function ensurePacsTables() {
   });
 }
 
-export async function cleanupPacsTestData({ studyUids = [], annotationUids = [], userId = null } = {}) {
-  const studies = [...new Set(studyUids)].filter(
-    (uid) => typeof uid === 'string' && uid.length <= 64 && /^[0-9.]+$/.test(uid)
-  );
+// 影像与检查元数据由 Orthanc 承担，这里只清理业务表中的测试数据。
+// studyUids 保留在签名里兼容既有调用方，不再需要按检查删除记录。
+export async function cleanupPacsTestData({ annotationUids = [], userId = null } = {}) {
   const annotations = [...new Set(annotationUids)].filter(Boolean);
 
   await getConnectionWithCharset(async (connection) => {
@@ -24,24 +20,10 @@ export async function cleanupPacsTestData({ studyUids = [], annotationUids = [],
         annotations
       );
     }
-    if (studies.length) {
-      await connection.query(
-        `DELETE FROM pacs_studies WHERE study_instance_uid IN (${studies.map(() => '?').join(',')})`,
-        studies
-      );
-    }
     if (userId) {
       await connection.query('DELETE FROM pacs_audit_log WHERE user_id = ?', [userId]);
     }
   });
-
-  const root = path.resolve(storageRoot);
-  await Promise.all(studies.map(async (uid) => {
-    const directory = path.resolve(root, uid);
-    if (directory.startsWith(root + path.sep)) {
-      await fs.rm(directory, { recursive: true, force: true });
-    }
-  }));
 }
 
 export async function closePacsPool() {
