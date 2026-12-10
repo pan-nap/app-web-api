@@ -695,9 +695,11 @@ function scheduleVolumeRender() {
 function streamVolume(target: PacsVolume) {
   const token = ++volumeStreamToken;
   volumeStreaming.value = true;
+  console.log("target=>>>>", target);
   volumeLoadProgress.value = 0;
   target.load((...args: unknown[]) => {
     if (token !== volumeStreamToken || unmounted) return;
+    console.log("args=>>>>", args);
     const status = (args[0] || {}) as { framesProcessed?: number; totalNumFrames?: number };
     const total = status.totalNumFrames || imageIds.length || 1;
     const percent = Math.min(100, Math.round(((status.framesProcessed || 0) / total) * 100));

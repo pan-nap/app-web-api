@@ -17,7 +17,7 @@
 | Element Plus / VXE-Table | `.agents/skills/hs-admin-ui/SKILL.md`                      |
 | 移动端 / UTS 插件        | `~/.agents/skills/uniapp-x`、`~/.agents/skills/uts-plugin` |
 
-- PACS 相关：读 `docs/pacs/PACS开发清单.md` §附录 B（约定与坑）与 §附录 C（安全 caution）。
+- PACS 相关：读 `docs/pacs/PACS开发清单.md` §附录 B（约定与坑）与 §附录 C（安全 caution）；其他模块读各自开发清单的对应章节。
 
 ## 步骤 checklist
 
@@ -26,7 +26,7 @@
 - [ ] **复用优先**：用现有实现/组件/工具，不重复造轮子；代码风格、注释密度与周边一致。
 - [ ] **安全红线**：参数化查询防注入；不绕过鉴权/审计；不擅自运行破坏性脚本（如 DROP DATABASE）。
 - [ ] **范围自律**：不擅自扩大范围，不删除/回滚他人未提交改动（除非用户批准）。
-- [ ] **边写边回填**：更新 `docs/pacs/PACS开发清单.md` §2 对应条目状态（`[x] 代码` / `[x] 本地`）。
+- [ ] **边写边回填**：更新所属模块开发清单（PACS → `docs/pacs/PACS开发清单.md`）§2 对应条目状态（`[x] 代码` / `[x] 本地`）。
 
 ## 准出（Gate）
 

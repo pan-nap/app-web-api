@@ -10,7 +10,7 @@
 ## 输入
 
 - 变更 diff（新增 / 修改 / 删除）。
-- `docs/pacs/PACS开发清单.md`（关键约定）、`.agents/skills/pitfalls/references/pacs.md`（既有问题与坑点）。
+- 所属模块开发清单（PACS → `docs/pacs/PACS开发清单.md`，关键约定）、`.agents/skills/pitfalls/references/<主题>.md`（PACS → `pacs.md`，既有问题与坑点）。
 
 ## 评审清单（7 维 · 摘要）
 
@@ -32,7 +32,7 @@
 
 ## 产出
 
-- 发现逐条登记到 `.agents/skills/pitfalls/references/pacs.md`：`BUG-xx` + 根因(文件:符号) + 影响 + 验收方式 + 严重度/优先级。
+- 发现逐条登记到对应主题的 `.agents/skills/pitfalls/references/<主题>.md`（PACS → `pacs.md`）：`BUG-xx` + 根因(文件:符号) + 影响 + 验收方式 + 严重度/优先级。
 
 ## 准出（Gate）
 

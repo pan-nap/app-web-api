@@ -16,23 +16,9 @@
 | 代码/功能评审        | `code-review/SKILL.md`                                     | 功能完成、提交/合并前评审（严重度分级 + 登记 BUG）                               |
 | 问题 / 坑点沉淀      | `pitfalls/SKILL.md`                                        | PACS 查 `pitfalls/references/pacs.md`；新问题按 `BUG-xx`/`P-xx` 写入对应主题文件 |
 
-## 开发生命周期门禁（计划 → 实践 → 评审 → 回顾）
+## 开发生命周期门禁（大任务专用）
 
-任何涉及**代码修改 / 新功能 / 修 bug** 的开发任务，必须按四阶段闭环推进：**开工前先读对应 checklist，收口时更新对应文档**。完整流程见 `.agents/skills/dev-lifecycle/SKILL.md`。
-
-| 阶段       | 触发       | 必读 checklist                       | 记录载体（唯一写入口）                                       | 准出条件                      |
-| ---------- | ---------- | ------------------------------------ | ------------------------------------------------------------ | ----------------------------- |
-| ① 计划制定 | 任务开始   | `dev-lifecycle/references/plan.md`   | `docs/pacs/<阶段>-plan.md`（如 `p5-plan.md`）                | 范围/文件/验证明确 + 用户确认 |
-| ② 开发实践 | 方案获批   | `dev-lifecycle/references/dev.md`    | `docs/pacs/PACS开发清单.md`（§5 条目状态）                   | 类型检查/定向单测/构建通过    |
-| ③ 功能评审 | 完成待提交 | `dev-lifecycle/references/review.md` | `.agents/skills/pitfalls/references/pacs.md`（BUG 台账）     | 无 P1/🔴 OPEN                 |
-| ④ 测试回顾 | 验收收口   | `dev-lifecycle/references/retro.md`  | `docs/pacs/PACS开发清单.md`（§6 进度）+ `p<阶段>-plan.md` §7 | DoD 达成 + 坑点沉淀           |
-
-硬约定：
-
-- **阶段① 未获用户确认，不得进入阶段② 写码**（即 always-on「先规划后开发」）。
-- **阶段方案固定七段**：总览与约束 / 变更清单（按文件，改前→改后）/ 实施顺序与依赖 / 验证方式 / 关键风险 / 已拒绝的备选方案 / 完成状态。开工前建文档，收口回填；总纲 `PACS开发清单.md` 只放路线/里程碑/范围/DoD/验证/决策/开放问题/附录。
-- 文档只保留结论/证据，跨文档**只引用不复制**，避免双写漂移（事实源见 `docs/pacs/PACS开发清单.md` §0）。
-- 问题与坑点**先查后记、只在一处维护**：问题编号 `BUG-NN`、坑点 `P-<里程碑>-<NN>`，正文写入 `pitfalls/references/<主题>.md`（PACS → `pacs.md`），别处仅引用 ID。
+仅当任务同时满足「**大改动**」（涉及 ≥3 文件；改变公开接口 / 数据结构 / 架构；删除、迁移类操作）**且**「**文档驱动**」（需依据某个开发文档 / 开发清单按里程碑 / DoD 分步推进，不局限 PACS）时，才启用 `dev-lifecycle` 四阶段闭环（计划 → 实践 → 评审 → 回顾）；其余微 / 中小改动、无需文档驱动的任务走 always-on「先规划后开发」。阶段划分、checklist、记录载体、准出条件**以 `.agents/skills/dev-lifecycle/SKILL.md` 为准**，此处不重复维护。
 
 ---
 
@@ -47,4 +33,4 @@
 
 ## 移动端开发特别说明
 
-> 必读 skill 见上表「移动端开发 / Store 开发（移动端）」两行。类型范围：`.uvue` 页面按普通 js/ts 写、不要求强类型；只有 `uni_modules/*/utssdk/`（编译为 Kotlin/Swift/ArkTS）必须遵循 UTS 强类型，详见两个 skill 的范围约定。
+> 移动端 / Store / UTS 插件开发必读上表对应 skill（`uniapp-x`、`uts-plugin`）；类型范围（`.uvue` 不强类型、`uni_modules/*/utssdk/` 强类型）等具体约定**以 skill 为准**，此处不重复维护。
