@@ -10,12 +10,15 @@ description: "本项目问题与坑点沉淀库，按子系统分文件维护。
 
 ## 主题文件（按子系统分）
 
-| 主题 | 文件                                     | 覆盖范围                                                                      |
-| ---- | ---------------------------------------- | ----------------------------------------------------------------------------- |
-| PACS | [references/pacs.md](references/pacs.md) | `/pacs/*` 接口、Orthanc 内核、阅片、报告、工作流、移动端预览的全部 BUG 与坑点 |
-| 文书 | `references/emr.md`（待建）              | `@cashier/emr` 结构化文书相关问题（含编辑器、模板、导出）                     |
+| 主题     | 文件                                             | 覆盖范围                                                                                 |
+| -------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| PACS     | [references/pacs.md](references/pacs.md)         | `/pacs/*` 接口、Orthanc 内核、阅片、报告、工作流、移动端预览的全部 BUG 与坑点            |
+| EMR      | [references/emr.md](references/emr.md)           | 编辑器内核与 Tiptap 扩展、文书模板、导出与打印分页、文书数据模型                         |
+| 基础平台 | [references/platform.md](references/platform.md) | 认证授权、字典/员工/订单/上传/审计、统一响应与异常、管理端外壳、MQTT/STOMP 协议与 broker |
+| 移动端   | [references/app.md](references/app.md)           | uni-app x 工程外壳、UTS 插件与三平台混编、IM、TRTC、请求拦截、UnoCSS、构建脚本           |
 
-> 新增子系统时新建 `references/<topic>.md`，结构与 `pacs.md` 一致（§1 问题台账 / §2 坑点），并在上表登记；**不要混写进其他主题文件**。
+> 新增子系统时新建 `references/<topic>.md`，结构与 `pacs.md` 一致（§1 问题台账 / §2 坑点）；新域可在 §3 写明本域里程碑标识（PACS 的里程碑取自其开发清单 §3，无需单列）。建后在上表登记，**不要混写进其他主题文件**。
+> 四份文件的头部均写有「收什么 / 不收什么」的归属边界；边界重叠时按**抛出错误的模块**归档。
 
 ## 快速定位
 
@@ -44,7 +47,9 @@ description: "本项目问题与坑点沉淀库，按子系统分文件维护。
 
 ## 编号规则
 
-- 坑点格式 `P-<里程碑>-<NN>`，如 `P-P3-01`；里程碑取自 `docs/pacs/PACS开发清单.md` §3（P0/P1/P1.5/P2/P3/P4/P5/P6）。
+- 坑点格式 `P-<里程碑>-<NN>`，如 `P-P3-01`；**里程碑标识随域而定**：
+  - PACS：取自 `docs/pacs/PACS开发清单.md` §3（P0/P1/P1.5/P2/P3/P4/P5/P6），如 `P-P3-01`。
+  - EMR / 基础平台 / 移动端：取自各自开发清单 §3 的 `M1/M2…`，如 `P-M1-01`。
 - 问题格式 `BUG-NN`，主题内连续编号，不复用。
 - NN 只在末尾追加、**不回填重排**。
 
@@ -59,3 +64,6 @@ description: "本项目问题与坑点沉淀库，按子系统分文件维护。
 ## 参考文件索引
 
 - [pacs.md](references/pacs.md) — PACS 全部问题（BUG）与坑点（P-xx），唯一数据本体
+- [emr.md](references/emr.md) — EMR 编辑器 / 文书模板 / 导出打印 / 文书数据模型
+- [platform.md](references/platform.md) — 认证 / 字典 / 上传 / 审计 / 响应与异常 / MQTT-STOMP
+- [app.md](references/app.md) — uni-app x 工程外壳 / UTS 插件 / IM / TRTC
