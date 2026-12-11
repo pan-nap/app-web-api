@@ -22,7 +22,7 @@
 
 **分层与事实源铁律**：
 
-- 改 `pacsSchema.js` / `routes/pacs.js` / `PacsWorkflowService` / `config/workflow.js` 后，必须同步 `PACS开发清单.md` §2 条目状态与本文对应 Step。
+- 改 `pacsSchema.js` / `routes/pacs.js` / `PacsWorkflowService` / `config/workflow.js` 后，必须同步 `PACS开发清单.md` §5 条目状态与本文对应 Step。
 - 阶段级结论（完成度总表、验证摘要）只写 `PACS开发清单.md` §6；本文只留 Step 过程与偏差。
 - 验证记录附**环境指纹**：commit sha / Node 版本 / OS / 浏览器或设备型号 / 执行时间。
 

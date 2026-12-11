@@ -9,7 +9,7 @@ description: "实现数据与页面解耦的Pinia Store设计模式。当需要�
 >
 > **例外只有两类：列表与表单**——列表的表格数据加载、表单的字段状态与校验可留在页面/弹窗层，边界见 [page-implementation](references/page-implementation.md)「列表与表单例外」。除这两类外，凡是涉及接口数据都必须进 Store。
 
-> **适用范围**：本 skill 面向 **Web 端**（`packages/web`，`src/stores/*.ts` + `hs-admin-ui` + `/sf-web` 路径前缀）。移动端 `packages/app`（uni-app x 蒸汽模式，`store/*.uts` + `/his-web` 路径前缀）的 store 写法以 [uniapp-x/state-management](../uniapp-x/references/state-management.md) 为准——同为 pinia setup store，但状态统一命名 `info`、模块级 `reactive` 单例已废弃；两端的接口路径前缀也不相同，不要互相套用示例。
+> **适用范围**：本 skill 面向 **Web 端**（`packages/web`，`src/stores/*.ts` + `hs-admin-ui` + `/sf-web` 路径前缀）。移动端 `packages/app`（uni-app x 蒸汽模式，`store/*.uts` + `/his-web` 路径前缀）的 store 写法以 [uniapp-x/state-management](~/.agents/skills/uniapp-x/references/state-management.md) 为准——同为 pinia setup store，但状态统一命名 `info`、模块级 `reactive` 单例已废弃；两端的接口路径前缀也不相同，不要互相套用示例。
 
 ## 快速定位
 
