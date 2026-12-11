@@ -25,9 +25,13 @@ if (!existsSync(cliPath)) {
 	process.exit(1);
 }
 
-// cli.exe 只是 HBuilderX IDE 的瘦客户端，launch/publish 等命令都要求编辑器进程在运行，
-// 否则会被「未检测到已打开的HBuilderX」拦下。对齐 build-app.js 里 open -> user info 的做法：
-// 先查进程，已有 HBuilderX 在跑就直接跳过；没有才执行 cli open，并轮询等待进程出现。
+// cli.exe 只是 HBuilderX 的瘦客户端，launch/publish 等命令都要求主程序进程在运行，
+// 否则会被「未检测到已打开的HBuilderX」拦下（5.38 实测：未启动时连 cli ver 都直接报此错）。
+// 5.36+ 新增无头模式（cli 同目录 startup.ini 写 [General] HBUILDERX_CLI_HEADLESS=true），
+// 也只是让主程序以无窗口后台进程运行，同样要先 cli open，故本段 open -> 轮询逻辑不可删；
+// 且无头与 UI 二选一（启用后双击 HBuilderX.exe 也起不了界面），开发机不建议全局开启。
+// 对齐 build-app.js 里 open -> user info 的做法：先查进程，已有 HBuilderX 在跑就直接跳过；
+// 没有才执行 cli open，并轮询等待进程出现。
 // user info 只是云打包的登录态检查，launch 走本地编译不依赖它，这里不重复带出来。
 function isHBuilderRunning() {
 	if (isMac) {

@@ -23,7 +23,7 @@ const itemCtxList: ItemCtx[] = [];
 
 // 注册/注销子项：同 prop 重复注册时原地替换，保证校验顺序和 DOM 顺序一致
 const registerItem = (ctx: ItemCtx) => {
-	const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === ctx.prop);
+	const index = itemCtxList.findIndex((item: ItemCtx) => item.prop === ctx.prop);
 	if (index >= 0) {
 		itemCtxList[index] = ctx;
 	} else {
@@ -34,16 +34,16 @@ const unRegisterItem = (prop: string) => {
 	if (prop.length == 0) {
 		return;
 	}
-	const index = itemCtxList.findIndex((item: ItemCtx): boolean => item.prop === prop);
+	const index = itemCtxList.findIndex((item: ItemCtx) => item.prop === prop);
 	if (index >= 0) {
 		itemCtxList.splice(index, 1);
 	}
 };
 
 // 全局校验：reject 时带上未通过的字段，避免调用方 catch 到 undefined
-const validate = (): Promise<void> => {
+const validate = () => {
 	const failed: string[] = [];
-	itemCtxList.forEach((item: ItemCtx): void => {
+	itemCtxList.forEach((item: ItemCtx) => {
 		if (!item.validate()) {
 			failed.push(item.prop);
 		}
@@ -55,7 +55,7 @@ const validate = (): Promise<void> => {
 };
 
 // 蒸汽模式逻辑层就是 js，直接按普通对象取值，不再 JSON 深拷整个 model
-const getValue = (prop: string): any => {
+const getValue = (prop: string) => {
 	if (prop.length == 0) {
 		return null;
 	}
@@ -68,11 +68,11 @@ const getValue = (prop: string): any => {
 
 // 清空全部错误
 const clearValidate = () => {
-	itemCtxList.forEach((item: ItemCtx): void => item.clearError());
+	itemCtxList.forEach((item: ItemCtx) => item.clearError());
 };
 
 // rules 每次现取：不能在 setup 期做快照，否则父页面改了 rules 不生效
-const getRules = (): FormRules => {
+const getRules = () => {
 	const rules = props.rules;
 	if (rules == null) {
 		return {} as FormRules;

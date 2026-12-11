@@ -9,9 +9,9 @@ import { openDialogPage } from "@/hook/openDialogPage.uts";
  * {
  *   "update_type":  "wgt" | "apk",        // 本次更新是资源包热更还是整包
  *   "update_mode":  "dialog" | "silent", // 弹窗更新（用户可选立即/取消）或静默更新
- *   "version_name": "1.1.2",             // wgt 用它和 appWgtVersion 比
- *   "version_code": 112,                 // apk 用它和壳 versionCode 比
- *   "min_version_code": 111,             // wgt 要求的最低壳 versionCode，低于则装不上（103615）
+ *   "version_name": "0.0.3",             // 小版本，wgt 用它和 appWgtVersion 比
+ *   "version_code": 2,                   // 大版本（只随 apk 增长），apk 用它和壳 versionCode 比
+ *   "min_version_code": 2,               // wgt 要求的最低壳大版本，壳低于它就走不了热更（得装 apk）
  *   "url": "https://.../__UNI__B5459A4.wgt",
  *   "sha256": "....",                    // 安装前校验，防止半包/串号/篡改
  *   "file_size": 1234567,
@@ -49,19 +49,29 @@ export type UpdatePlan = {
 	type: string;
 	/** dialog / silent，见 UPDATE_MODE_* */
 	mode: string;
+	/** 资源包版本名称 */
 	version_name: string;
+	/** 资源包版本号 */
 	version_code: number;
+	/** 资源包下载地址 */
 	url: string;
+	/** 资源包 SHA-256 校验值 */
 	sha256: string;
+	/** 资源包大小，单位为字节 */
 	file_size: number;
+	/** 更新说明 */
 	changelog: string;
+	/** 是否强制更新 */
 	force: boolean;
 };
 
 /** 当前应用版本快照 */
 type CurrentVersion = {
+	/** 当前原生安装包版本号 */
 	shell_version_code: number;
+	/** 当前应用版本名称 */
 	app_version: string;
+	/** 当前热更资源包版本名称 */
 	wgt_version: string;
 };
 
@@ -77,14 +87,14 @@ const RESUME_CHECK_INTERVAL_MS = 30 * 60 * 1000;
 // ==================== 取值兜底 ====================
 // 清单/系统信息里的字段类型不保证（number 可能被序列化成 string），统一走这里转换，
 // 避免直接 as 断言在 Kotlin/Swift 侧抛类型转换异常
-function toText(value: any): string {
+function toText(value: any) {
 	if (typeof value == "string") return value as string;
 	if (typeof value == "number") return (value as number).toString();
 	if (typeof value == "boolean") return (value as boolean).toString();
 	return "";
 }
 
-function toInt(value: any): number {
+function toInt(value: any) {
 	if (typeof value == "number") return value as number;
 	if (typeof value == "string") {
 		const parsed = parseInt(value as string);
@@ -94,7 +104,7 @@ function toInt(value: any): number {
 	return 0;
 }
 
-function toBool(value: any): boolean {
+function toBool(value: any) {
 	if (typeof value == "boolean") return value as boolean;
 	if (typeof value == "number") return (value as number) == 1;
 	if (typeof value == "string") {
@@ -105,7 +115,7 @@ function toBool(value: any): boolean {
 }
 
 // ==================== 版本 ====================
-function getCurrentVersion(): CurrentVersion {
+function getCurrentVersion() {
 	// 用 any 取值：appWgtVersion 在部分平台/版本的类型定义里可能缺字段，声明成具体类型会编译不过
 	const baseInfo: any = uni.getAppBaseInfo();
 	return {
@@ -116,7 +126,7 @@ function getCurrentVersion(): CurrentVersion {
 }
 
 /** 语义化比较：a > b 返回 1，a < b 返回 -1，相等 0（不能直接字符串比，"1.10" 会小于 "1.2"） */
-function compareVersion(a: string, b: string): number {
+function compareVersion(a: string, b: string) {
 	const leftParts = a.trim().split(".");
 	const rightParts = b.trim().split(".");
 	const length = leftParts.length > rightParts.length ? leftParts.length : rightParts.length;
@@ -134,28 +144,48 @@ function compareVersion(a: string, b: string): number {
  * 拉取更新清单。不复用 utils/request：那条链路失败会 toast「接口异常」，
  * 而升级检测失败必须完全静默（每次启动都弹一次会盖住真正的业务提示）
  */
-function requestManifest(): Promise<any> {
+function requestManifest() {
 	return new Promise<any>((resolve) => {
 		// 清单是静态文件，必须带时间戳绕过 CDN / 代理缓存，否则更新后客户端可能长时间拿到旧版本
 		const configured = (config["updateCheckUrl"] as string).trim();
 		const manifestUrl = configured + (configured.indexOf("?") >= 0 ? "&" : "?") + "t=" + Date.now().toString();
 		uni.request({
 			url: manifestUrl,
+			data: {
+				appType: "rcs_app"
+			},
 			method: "GET",
 			header: {
 				"Content-Type": "application/json"
 			},
-			success: (res) => {
-				const body: any = res.data;
-				if (body != null) {
-					resolve(body);
+			success: (ret) => {
+				const body: any = ret.data;
+				if (body) {
+					if (body.code === undefined) {
+						resolve(body);
+					} else {
+						const res = body.data;
+						const update_type = res.apkUrl.split(".").pop();
+						resolve({
+							update_type,
+							update_mode: "dialog",
+							version_name: res.newVersion,
+							version_code: res.buildNumber,
+							min_version_code: res.minVersion,
+							url: "https://oss-cn-beijing.hserp.cn/" + res.apkUrl,
+							sha256: res.sha256,
+							file_size: update_type === UPDATE_TYPE_WGT ? 917557 : 40329788,
+							changelog: res.updateDescription,
+							force: res.forceUpdate == "1"
+						});
+					}
 				} else {
-					resolve(null);
+					resolve(undefined);
 				}
 			},
 			fail: (err) => {
 				console.log("获取更新清单失败，本次跳过：", err.errMsg);
-				resolve(null);
+				resolve(undefined);
 			}
 		});
 	});
@@ -166,7 +196,7 @@ function requestManifest(): Promise<any> {
  *
  * 判断顺序：先判「有没有得更新」→ 再判「壳够不够装 wgt」→ 最后定「弹窗还是静默」
  */
-function resolveUpdatePlan(raw: any, current: CurrentVersion): UpdatePlan | null {
+function resolveUpdatePlan(raw: any, current: CurrentVersion) {
 	const declaredType = toText(raw["update_type"]).trim().toLowerCase();
 	if (declaredType != UPDATE_TYPE_WGT && declaredType != UPDATE_TYPE_APK) {
 		return null;
@@ -175,17 +205,24 @@ function resolveUpdatePlan(raw: any, current: CurrentVersion): UpdatePlan | null
 	const versionName = toText(raw["version_name"]).trim();
 	const versionCode = toInt(raw["version_code"]);
 	const minVersionCode = toInt(raw["min_version_code"]);
+	const sha256 = toText(raw["sha256"]);
+
+	// 必须存在sha256
+	if (sha256 === "") {
+		return null;
+	}
 
 	// 1) 是否需要更新：wgt 比资源版本，apk 比壳 versionCode
 	if (declaredType == UPDATE_TYPE_WGT) {
-		if (versionName.length == 0 || compareVersion(versionName, current.wgt_version) <= 0) {
+		if (!versionName.length || compareVersion(versionName, current.wgt_version) <= 0) {
 			return null;
 		}
 	} else if (versionCode <= current.shell_version_code) {
 		return null;
 	}
 
-	// 2) 壳版本够才能装 wgt：壳太低时装包会被 103615 拒绝，等服务端下发 apk
+	// 2) 壳版本够才能装 wgt：热更包只换资源，大版本高于本机壳时跳过热更，等清单切成 apk 再整包升级
+	// （平台侧真正的装不上是另外两个码：小版本没递增 103611，wgt 要求的 minRuntimeVersion/compilerRuleVersion 与壳内 Runtime 不匹配 103615、103619）
 	if (declaredType == UPDATE_TYPE_WGT && current.shell_version_code < minVersionCode) {
 		console.log("wgt 要求最低壳版本", minVersionCode, "，当前", current.shell_version_code, "，跳过本次热更");
 		return null;
@@ -201,7 +238,7 @@ function resolveUpdatePlan(raw: any, current: CurrentVersion): UpdatePlan | null
 		version_name: versionName,
 		version_code: versionCode,
 		url: toText(raw["url"]),
-		sha256: toText(raw["sha256"]),
+		sha256: sha256,
 		file_size: toInt(raw["file_size"]),
 		changelog: toText(raw["changelog"]),
 		force: toBool(raw["force"])
@@ -209,7 +246,7 @@ function resolveUpdatePlan(raw: any, current: CurrentVersion): UpdatePlan | null
 }
 
 // ==================== 下载 / 校验 / 安装 ====================
-function downloadFile(url: string, onProgress?: (percent: number) => void): Promise<string> {
+function downloadFile(url: string, onProgress?: (percent: number) => void) {
 	return new Promise<string>((resolve, reject) => {
 		const task = uni.downloadFile({
 			url: url,
@@ -224,7 +261,7 @@ function downloadFile(url: string, onProgress?: (percent: number) => void): Prom
 				reject(new Error("下载失败：" + err.errMsg));
 			}
 		});
-		if (onProgress != null) {
+		if (onProgress) {
 			task.onProgressUpdate((res) => {
 				onProgress(res.progress);
 			});
@@ -237,7 +274,7 @@ function downloadFile(url: string, onProgress?: (percent: number) => void): Prom
  * 依赖 uni-app x 内置模块 uni-fileSystemManager：manifest.json 的 app-android.distribute.modules
  * 必须声明该模块（或让摇树扫到本文件），且改动后需要重打自定义基座，标准基座不含此模块。
  */
-function getFileSha256(filePath: string): Promise<string> {
+function getFileSha256(filePath: string) {
 	return new Promise<string>((resolve, reject) => {
 		uni.getFileSystemManager().getFileInfo({
 			filePath: filePath,
@@ -252,7 +289,7 @@ function getFileSha256(filePath: string): Promise<string> {
 	});
 }
 
-function installWgtFile(filePath: string): Promise<void> {
+function installWgtFile(filePath: string) {
 	return new Promise<void>((resolve, reject) => {
 		// #ifdef APP-ANDROID
 		uni.installWgt({
@@ -269,7 +306,7 @@ function installWgtFile(filePath: string): Promise<void> {
 	});
 }
 
-function installApkFile(filePath: string): Promise<void> {
+function installApkFile(filePath: string) {
 	return new Promise<void>((resolve, reject) => {
 		// #ifdef APP-ANDROID
 		// 依赖内置模块 uni-installApk，与 uni-fileSystemManager 同样必须打进自定义基座
@@ -287,7 +324,7 @@ function installApkFile(filePath: string): Promise<void> {
 }
 
 /** 重启应用（wgt 安装完必须重启才生效，正式包里新资源不会自动替换当前运行版本） */
-export function restartApp(): void {
+export function restartApp() {
 	// #ifdef APP-ANDROID
 	getApp().restart();
 	// #endif
@@ -297,8 +334,8 @@ export function restartApp(): void {
  * 执行更新：下载 → sha256 校验 → 安装
  * 弹窗更新传进度回调，静默更新传 null
  */
-export async function installUpdate(plan: UpdatePlan, onProgress?: (percent: number) => void): Promise<void> {
-	if (plan.url.length == 0) {
+export async function installUpdate(plan: UpdatePlan, onProgress?: (percent: number) => void) {
+	if (!plan.url.length) {
 		throw new Error("更新地址为空，请联系管理员检查更新清单");
 	}
 
@@ -307,7 +344,7 @@ export async function installUpdate(plan: UpdatePlan, onProgress?: (percent: num
 	// 清单给了 sha256 就必须校验通过才安装：半包、CDN 串号、被篡改的包
 	// 一旦装进生效目录就只能卸载重装，必须在安装前拦下来
 	const expected = plan.sha256.trim().toLowerCase();
-	if (expected.length > 0) {
+	if (expected.length) {
 		const actual = (await getFileSha256(filePath)).trim().toLowerCase();
 		if (actual != expected) {
 			throw new Error("安装包校验失败（sha256 不一致），已丢弃本次更新");
@@ -327,7 +364,7 @@ export async function installUpdate(plan: UpdatePlan, onProgress?: (percent: num
 /**
  * 弹窗页 onLoad query → UpdatePlan（query 全是字符串，统一在这里兜底转换，页面不做数据处理）
  */
-export function parseUpdatePlanOptions(options: any): UpdatePlan {
+export function parseUpdatePlanOptions(options: any) {
 	return {
 		type: toText(options["type"]) == UPDATE_TYPE_APK ? UPDATE_TYPE_APK : UPDATE_TYPE_WGT,
 		// 能打开弹窗就一定是 dialog 模式，不用再从 query 里取
@@ -346,7 +383,7 @@ export function parseUpdatePlanOptions(options: any): UpdatePlan {
  * 弹窗更新执行：下载 → 校验 → 安装 →（wgt）重启，异常内部消化并 toast；
  * 返回 true 表示安装成功（页面据结果关闭弹窗），false 失败（页面恢复按钮状态）
  */
-export async function runDialogUpdate(plan: UpdatePlan, onProgress: (percent: number) => void): Promise<boolean> {
+export async function runDialogUpdate(plan: UpdatePlan, onProgress: (percent: number) => void) {
 	try {
 		await installUpdate(plan, onProgress);
 		// wgt 装完必须重启才生效；apk 已交给系统安装器，不再额外重启
@@ -358,7 +395,7 @@ export async function runDialogUpdate(plan: UpdatePlan, onProgress: (percent: nu
 		return true;
 	} catch (e) {
 		const error = e as Error;
-		const message = error.message != null && error.message.length > 0 ? error.message : "更新失败，请稍后重试";
+		const message = error.message.length ? error.message : "更新失败，请稍后重试";
 		uni.showToast({
 			title: message,
 			icon: "none"
@@ -369,33 +406,33 @@ export async function runDialogUpdate(plan: UpdatePlan, onProgress: (percent: nu
 }
 
 // ==================== 忽略记录 ====================
-function skipKeyOf(plan: UpdatePlan): string {
+function skipKeyOf(plan: UpdatePlan) {
 	return plan.type + ":" + plan.version_name;
 }
 
-function isSkipped(plan: UpdatePlan): boolean {
-	const saved = storage.get(UPDATE_SKIP_KEY) as string | null;
-	return saved != null && saved == skipKeyOf(plan);
+function isSkipped(plan: UpdatePlan) {
+	const saved = storage.get(UPDATE_SKIP_KEY) as string | undefined;
+	return !!saved && saved == skipKeyOf(plan);
 }
 
 /** 用户点了「取消更新」：同一版本不再打扰，服务端换版本号后会重新提示 */
-export function markUpdateSkipped(plan: UpdatePlan): void {
+export function markUpdateSkipped(plan: UpdatePlan) {
 	storage.set(UPDATE_SKIP_KEY, skipKeyOf(plan), 0);
 }
 
-function isSilentFailed(plan: UpdatePlan): boolean {
-	const saved = storage.get(UPDATE_FAIL_KEY) as string | null;
-	if (saved == null || saved != plan.version_name) return false;
+function isSilentFailed(plan: UpdatePlan) {
+	const saved = storage.get(UPDATE_FAIL_KEY) as string | undefined;
+	if (!saved || saved != plan.version_name) return false;
 	return !storage.isExpired(UPDATE_FAIL_KEY);
 }
 
-function markSilentFailed(plan: UpdatePlan): void {
+function markSilentFailed(plan: UpdatePlan) {
 	storage.set(UPDATE_FAIL_KEY, plan.version_name, UPDATE_FAIL_EXPIRES_SECONDS);
 }
 
 // ==================== 入口 ====================
-function openUpdateDialog(plan: UpdatePlan): void {
-	console.log("发现新版本：", plan.version_name, plan.type, plan.mode);
+function openUpdateDialog(plan: UpdatePlan) {
+	console.log("发现新版本：", `版本:${plan.version_name}`, plan.type, `sha256:${plan.sha256}`, plan.mode);
 	// dialogPage 不进主页面栈，靠 uni.openDialogPage 打开，可覆盖原生导航栏
 	openDialogPage(UPDATE_DIALOG_PATH, {
 		params: {
@@ -415,7 +452,7 @@ function openUpdateDialog(plan: UpdatePlan): void {
 }
 
 /** 静默更新：下载安装完不重启，正式包里新资源在下次冷启动生效，不打断当前操作 */
-async function runSilent(plan: UpdatePlan): Promise<void> {
+async function runSilent(plan: UpdatePlan) {
 	if (installing) return;
 	// 同一版本近期失败过就等记录过期再试，避免每次启动都重复下载
 	if (isSilentFailed(plan)) {
@@ -442,18 +479,24 @@ async function runSilent(plan: UpdatePlan): Promise<void> {
  * 弹窗更新：下载并展示进度，用户可选立即更新 / 取消更新；
  * 静默更新：只对 wgt 生效，后台装好等下次启动；整包固定走弹窗。
  */
-export async function checkAppUpdate(): Promise<void> {
+export async function checkAppUpdate(showMesg = false) {
 	// #ifdef APP-ANDROID
 	if (checking) return;
 	checking = true;
 	lastCheckAt = Date.now();
 	try {
 		const data = await requestManifest();
-		if (data == null) return;
+		if (!data) return;
 
 		const plan = resolveUpdatePlan(data, getCurrentVersion());
-		if (plan == null) {
+		if (!plan) {
 			console.log("当前已是最新版本");
+			if (showMesg) {
+				uni.showToast({
+					title: "当前已是最新版本",
+					icon: "none"
+				});
+			}
 			return;
 		}
 
@@ -467,7 +510,6 @@ export async function checkAppUpdate(): Promise<void> {
 			console.log("用户已取消过该版本，本次不再提示：", plan.version_name);
 			return;
 		}
-
 		openUpdateDialog(plan);
 	} catch (e) {
 		console.log("更新检测异常，忽略本次检测：", e);
@@ -478,7 +520,7 @@ export async function checkAppUpdate(): Promise<void> {
 }
 
 /** 切前台检测（带节流）：长时间挂在前台的设备不用重启也能发现新版本 */
-export async function checkAppUpdateOnResume(): Promise<void> {
+export async function checkAppUpdateOnResume() {
 	// #ifdef APP-ANDROID
 	if (Date.now() - lastCheckAt < RESUME_CHECK_INTERVAL_MS) return;
 	await checkAppUpdate();

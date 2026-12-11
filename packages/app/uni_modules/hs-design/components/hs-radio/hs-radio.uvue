@@ -1,27 +1,8 @@
 <template>
-	<radio-group
-		class="hs-radio"
-		:class="rootClass"
-		:style="rootStyle"
-		v-bind="attrs"
-		@change="onChange"
-	>
-		<view
-			v-for="(item, index) in options"
-			:key="`${item.value}-${index}`"
-			class="hs-radio__option"
-		>
-			<radio
-				class="hs-radio__control"
-				:color="controlColor"
-				:value="optionValue(item)"
-				:checked="isChecked(item)"
-				:disabled="props.disabled"
-			/>
-			<text
-				class="hs-radio__label"
-				:class="props.disabled ? 'hs-radio__label--disabled' : ''"
-			>
+	<radio-group class="hs-radio" :class="rootClass" :style="rootStyle" v-bind="attrs" @change="onChange">
+		<view v-for="(item, index) in options" :key="`${item.value}-${index}`" class="hs-radio__option">
+			<radio class="hs-radio__control" :color="controlColor" :value="optionValue(item)" :checked="isChecked(item)" :disabled="props.disabled" />
+			<text class="hs-radio__label" :class="props.disabled ? 'hs-radio__label--disabled' : ''">
 				{{ optionLabel(item) }}
 			</text>
 		</view>
@@ -80,22 +61,22 @@ const rootStyle = computed(() => {
 	};
 });
 
-function optionLabel(item: any): string {
+function optionLabel(item: any) {
 	return item != null ? `${item.label ?? ""}` : "";
 }
 
-function optionValue(item: any): string {
+function optionValue(item: any) {
 	return item != null ? `${item.value ?? ""}` : "";
 }
 
-function isChecked(item: any): boolean {
+function isChecked(item: any) {
 	return item != null && item.value == props.modelValue;
 }
 
 function onChange(event: UniRadioGroupChangeEvent) {
 	if (props.disabled) return;
 	const value = event.detail.value;
-	const selected = props.options.find((item: any): boolean => optionValue(item) == value);
+	const selected = props.options.find((item: any) => optionValue(item) == value);
 	if (selected == null) return;
 	emit("update:modelValue", selected.value);
 	emit("change", selected.value);

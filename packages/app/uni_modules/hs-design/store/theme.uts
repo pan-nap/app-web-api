@@ -117,7 +117,7 @@ export const useThemeStore = defineStore("hsTheme", () => {
  *
  * 注：页面停留期间的主题切换由 store 内 isDark 的两个 watch 兼顾，本函数只负责切入页面时刷新。
  */
-export function syncThemeToNative(): void {
+export function syncThemeToNative() {
 	const dark = useThemeStore().isDark;
 	// #ifdef APP-ANDROID
 	uni.setNavigationBarColor({ frontColor: dark ? "#ffffff" : "#000000" });

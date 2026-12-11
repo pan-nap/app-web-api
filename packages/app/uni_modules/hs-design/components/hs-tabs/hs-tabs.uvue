@@ -1,41 +1,13 @@
 <template>
-	<view
-		class="hs-tabs"
-		:class="rootClass"
-		:style="rootStyle"
-		v-bind="attrs"
-	>
-		<scroll-view
-			class="hs-tabs__scroll"
-			:style="{ width: swiperWidth }"
-			direction="horizontal"
-			scroll-with-animation
-			:show-scrollbar="false"
-		>
-			<view
-				class="hs-tabs__items"
-				:style="{ height: `${height}px` }"
-			>
-				<view
-					v-for="(item, index) in list"
-					:key="`${item.value}-${index}`"
-					class="hs-tabs__item"
-					:style="itemStyle"
-					@tap="select(index)"
-				>
-					<text
-						class="hs-tabs__label"
-						:class="index == currentIndex ? 'hs-tabs__label--active' : 'hs-tabs__label--normal'"
-						:style="labelStyle"
-					>
+	<view class="hs-tabs" :class="rootClass" :style="rootStyle" v-bind="attrs">
+		<scroll-view class="hs-tabs__scroll" :style="{ width: swiperWidth }" direction="horizontal" scroll-with-animation :show-scrollbar="false">
+			<view class="hs-tabs__items" :style="{ height: `${height}px` }">
+				<view v-for="(item, index) in list" :key="`${item.value}-${index}`" class="hs-tabs__item" :style="itemStyle" @tap="select(index)">
+					<text class="hs-tabs__label" :class="index == currentIndex ? 'hs-tabs__label--active' : 'hs-tabs__label--normal'" :style="labelStyle">
 						{{ itemLabel(item) }}
 					</text>
 				</view>
-				<view
-					v-if="list.length > 0"
-					class="hs-tabs__bar"
-					:style="barStyle"
-				></view>
+				<view v-if="list.length > 0" class="hs-tabs__bar" :style="barStyle"></view>
 			</view>
 		</scroll-view>
 		<slot></slot>
@@ -135,7 +107,7 @@ const barStyle = computed(() => {
 	};
 });
 
-function itemLabel(item: any): string {
+function itemLabel(item: any) {
 	return item != null ? `${item.label ?? ""}` : "";
 }
 

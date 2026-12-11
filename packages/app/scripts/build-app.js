@@ -4,18 +4,14 @@
  *   pnpm build:wgt                     → 版本号自动 +1 后打 wgt
  *   pnpm build:apk                     → 版本号自动 +1 后走 HBuilderX 云打包
  *   pnpm build:app-android:custom-base → 云打包自定义调试基座（不改版本、不产 dist）
- *   pnpm libs:install                  → 一键安装全部 UTS 插件的 Android 本地依赖（各插件 init-libs）
- *   pnpm libs:clean                    → 一键清理这些本地依赖
  *
  * 约定：
  *   1) 打包前清掉上一次的产物，release 目录下只会有本次的结果
- *   2) 三种打包都会先删 uni_modules/<插件>/utssdk/app-android/libs（云打包只读 config.json 的远程依赖，
- *      本地 jar / aar 留在包里既重复又拖慢上传，TRTC 的 aar 就有 40MB+）；
- *      本地真机编译前再执行 pnpm libs:install 装回来
- *   3) wgt / apk 打包成功才保留新版本号；失败会把 manifest.json 原样还原，不白占版本
- *   4) wgt / apk 产物与自动生成的 app_version.json 一起放进 dist/，清单里只有 changelog 需要手工补
- *   5) 云打包（蒸汽模式）不在本地落 apk，只在输出里给下载地址，脚本自己下到 dist/
- *   6) 自定义基座走同一个 pack，只是多传 --iscustom true，不进入发行流程
+ *   2) wgt / apk 打包成功才保留新版本号；失败会把 manifest.json 原样还原，不白占版本
+ *   3) wgt / apk 产物与自动生成的 app_version.json 一起放进 dist/，清单里只有 changelog 需要手工补
+ *   4) 云打包（蒸汽模式）不在本地落 apk，只在输出里给下载地址，脚本自己下到 dist/
+ *   5) 自定义基座走同一个 pack，只是多传 --iscustom true，不进入发行流程
+ *   6) 版本双轴：versionName 是小版本（打 wgt 时 +1，逢 10 进位），versionCode 是大版本（只在打 apk 时 +1，同时小版本归 0）
  */
 const { execFileSync, spawn } = require("node:child_process");
 const { createHash } = require("node:crypto");
@@ -24,7 +20,6 @@ const path = require("node:path");
 
 const ROOT = path.resolve(__dirname, "..");
 const MANIFEST_FILE = path.join(ROOT, "manifest.json");
-/** UTS 插件的 Android 本地编译依赖（utssdk/app-android/libs）都由各插件的 init-libs 脚本生成 */
 const UNI_MODULES_DIR = path.join(ROOT, "uni_modules");
 const CONFIG_FILE = path.join(ROOT, "config.json");
 const UNPACKAGE_DIR = path.join(ROOT, "unpackage");
@@ -40,10 +35,16 @@ const VERSION_FILE = path.join(OUT_DIR, "app_version.json");
 const UNOCSS_TEMP = path.join(ROOT, "js_sdk", "a-hua-unocss", "temp.scss");
 /** 云打包配置（云端证书，androidpacktype 固定为 3）；project 留空，项目路径由 --project 传入 */
 const PACK_CONFIG_FILE = path.join(__dirname, "pack.android.json");
-const CLI_PATH = process.platform === "darwin" ? "/Applications/HBuilderX.app/Contents/cli/cli.sh" : "C:\\Program Files\\HBuilderX\\cli.exe";
+const LOCAL_CERT_FILE = path.resolve(__dirname, "com.huasu.inquiry.keystore");
+const LOCAL_PACKAGE_NAME = "com.huasu.inquiry";
+const LOCAL_CERT_ALIAS = "hsinquiry";
+const LOCAL_CERT_PASSWORD = "hs123456";
+const TEMP_DIR = path.join(__dirname, ".tmp");
+const SIGNED_PACK_CONFIG_FILE = path.join(TEMP_DIR, "pack.android.local.json");
+const CLI_PATH = process.platform === "darwin" ? "/Applications/HBuilderX.app/Contents/MacOS/cli" : "C:\\Program Files\\HBuilderX\\cli.exe";
 
-/** 产物命名：his-client_<versionName>_<versionCode>.wgt / .apk */
-const FILE_PREFIX = "his-client";
+/** 产物命名：rcp-app_<小版本 versionName>_<大版本 versionCode>.wgt / .apk */
+const FILE_PREFIX = "rcp-app";
 
 function info(message) {
 	console.log(`[build-app] ${message}`);
@@ -96,9 +97,16 @@ function writeManifest(versionName, versionCode) {
 	writeFileSync(MANIFEST_FILE, `${JSON.stringify(data, null, "\t")}\n`);
 }
 
-/** 1.1.1 → 1.1.2，逢 10 进位；versionCode 与版本名同源（1.1.2 → 112），保证两者一起递增 */
-function nextVersion(versionName) {
-	const parts = versionName.split(".").map((item) => Number.parseInt(item, 10) || 0);
+/**
+ * 版本双轴，两者不再同源：
+ *   wgt —— 只把小版本 +1（1.0.4 → 1.0.5，逢 10 进位），大版本原样留着，它代表资源包所依附的那个壳
+ *   apk —— 大版本 +1，小版本归 0.0.1，这样新壳之后第一个热更包算出来是 0.0.1 而不是 0.0.2
+ */
+function nextVersion(current, action) {
+	if (action == "apk") {
+		return { versionName: "0.0.1", versionCode: current.versionCode + 1 };
+	}
+	const parts = current.versionName.split(".").map((item) => Number.parseInt(item, 10) || 0);
 	while (parts.length < 3) parts.push(0);
 	let major = parts[0];
 	let minor = parts[1];
@@ -111,8 +119,7 @@ function nextVersion(versionName) {
 		minor = 0;
 		major += 1;
 	}
-	const name = `${major}.${minor}.${patch}`;
-	return { versionName: name, versionCode: Number(name.replaceAll(".", "")) };
+	return { versionName: `${major}.${minor}.${patch}`, versionCode: current.versionCode };
 }
 
 function collectFiles(dir, ext, result = []) {
@@ -162,10 +169,12 @@ function runCliCapture(args) {
 /** 蒸汽模式云打包只返回下载链，自己下才能保证产物落在项目里 */
 function downloadFile(url, target) {
 	info(`下载安装包：${url}`);
-	return fetch(url).then((response) => {
-		if (!response.ok) abort(`下载安装包失败：HTTP ${response.status}`);
-		return response.arrayBuffer();
-	}).then((buffer) => writeFileSync(target, Buffer.from(buffer)));
+	return fetch(url)
+		.then((response) => {
+			if (!response.ok) abort(`下载安装包失败：HTTP ${response.status}`);
+			return response.arrayBuffer();
+		})
+		.then((buffer) => writeFileSync(target, Buffer.from(buffer)));
 }
 
 /** 静态目录 = updateCheckUrl 去掉文件名，wgt / apk 与清单放在同一目录 */
@@ -189,7 +198,8 @@ function writeVersionFile(action, next, current, fileName, size, sha256) {
 		update_mode: "dialog",
 		version_name: next.versionName,
 		version_code: next.versionCode,
-		min_version_code: current.versionCode,
+		// 本次资源要求的大版本基线：wgt 期间大版本不动，装过对应 apk 的壳才吃得到热更
+		min_version_code: next.versionCode,
 		url: `${resolveBaseUrl()}${fileName}`,
 		sha256: sha256,
 		file_size: size,
@@ -209,15 +219,15 @@ function ensureUnocssTemp() {
 
 function pluginNames() {
 	if (!existsSync(UNI_MODULES_DIR)) abort(`uni_modules 目录不存在：${UNI_MODULES_DIR}`);
-	return readdirSync(UNI_MODULES_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+	return readdirSync(UNI_MODULES_DIR, { withFileTypes: true })
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => entry.name);
 }
 
-/** 插件的 Android 本地依赖目录（不存在也返回路径，由调用方判断） */
 function pluginLibsDir(name) {
 	return path.join(UNI_MODULES_DIR, name, "utssdk", "app-android", "libs");
 }
 
-/** init-libs 每个插件一份，优先当前平台的脚本，缺了再退回另一份 */
 function resolveInitScript(name) {
 	const scriptsDir = path.join(UNI_MODULES_DIR, name, "scripts");
 	const candidates = process.platform === "win32" ? ["init-libs.bat", "init-libs.sh"] : ["init-libs.sh", "init-libs.bat"];
@@ -233,10 +243,6 @@ function hasLocalJar(libsDir) {
 	return readdirSync(libsDir).some((file) => file.toLowerCase().endsWith(".jar"));
 }
 
-/**
- * 云打包只看 config.json 里的远程依赖，libs 下的 jar / aar 会随工程一起上传（TRTC 的 aar 有 40MB+），
- * wgt 也不是本地编译，所以打包前统一删掉；该目录在 .gitignore 里，属于可再生成产物，删了不丢代码。
- */
 function cleanLocalLibs() {
 	let cleaned = 0;
 	for (const name of pluginNames()) {
@@ -249,44 +255,48 @@ function cleanLocalLibs() {
 	info(cleaned == 0 ? "没有需要清理的本地依赖" : `共清理 ${cleaned} 个插件的本地依赖`);
 }
 
-/** 逐个跑各插件的 init-libs，取代在 HBuilderX 里挨个插件点脚本 */
 function installLocalLibs() {
 	const pending = [];
 	for (const name of pluginNames()) {
 		const script = resolveInitScript(name);
-		if (script == null) continue;
-		if (hasLocalJar(pluginLibsDir(name))) {
-			info(`${name}：本地依赖已就绪，跳过`);
-			continue;
-		}
+		if (script == null || hasLocalJar(pluginLibsDir(name))) continue;
 		pending.push({ name, script });
 	}
-
-	if (pending.length == 0) {
-		info("没有需要安装的本地依赖");
-		return;
-	}
-
 	for (const item of pending) {
 		info(`${item.name}：执行 ${path.relative(ROOT, item.script)}`);
 		try {
-			// .bat 在 Windows 必须过 cmd，直接 exec 会报 ENOENT
 			if (item.script.toLowerCase().endsWith(".bat")) {
 				execFileSync("cmd.exe", ["/c", item.script], { cwd: path.dirname(item.script), stdio: "inherit" });
 			} else {
 				execFileSync("bash", [item.script], { cwd: path.dirname(item.script), stdio: "inherit" });
 			}
 		} catch (error) {
-			abort(`${item.name} 本地依赖安装失败（${path.relative(ROOT, item.script)}）：${error instanceof Error ? error.message : String(error)}`);
+			abort(`${item.name} 本地依赖安装失败：${error instanceof Error ? error.message : String(error)}`);
 		}
 	}
-	info(`本地依赖安装完成，共 ${pending.length} 个插件`);
+	info(pending.length == 0 ? "没有需要安装的本地依赖" : `本地依赖安装完成，共 ${pending.length} 个插件`);
+}
+
+function createPackConfig() {
+	const action = process.argv[2];
+	if (!existsSync(PACK_CONFIG_FILE)) abort(`缺少云打包配置：${path.relative(ROOT, PACK_CONFIG_FILE)}`);
+	const config = JSON.parse(readText(PACK_CONFIG_FILE).replace(/^\uFEFF/, ""));
+	// 打本地测试包
+	if (action === "test") {
+		if (!existsSync(LOCAL_CERT_FILE)) abort(`签名证书不存在：${LOCAL_CERT_FILE}`);
+		config.android.packagename = LOCAL_PACKAGE_NAME;
+		config.android.androidpacktype = action == "test" ? "0" : "3";
+		config.android.certfile = LOCAL_CERT_FILE.split(path.sep).join("/");
+		config.android.certalias = LOCAL_CERT_ALIAS;
+		config.android.certpassword = LOCAL_CERT_PASSWORD;
+	}
+	mkdirSync(TEMP_DIR, { recursive: true });
+	writeFileSync(SIGNED_PACK_CONFIG_FILE, `${JSON.stringify(config, null, "\t")}\n`);
+	return SIGNED_PACK_CONFIG_FILE;
 }
 
 function buildWgt(versionName, versionCode) {
-	// 本地 jar 只服务于本地编译，打包前统一清掉
 	cleanLocalLibs();
-
 	// CLI 会同时导出 android 和 ios，两端旧产物都清掉，只留本次 android 结果
 	rmSync(WGT_DIR, { recursive: true, force: true });
 	rmSync(IOS_WGT_DIR, { recursive: true, force: true });
@@ -303,20 +313,24 @@ function buildWgt(versionName, versionCode) {
 }
 
 async function buildApk(versionName, versionCode) {
-	// 云打包依赖 config.json 的远程依赖，本地 libs 必须提前删掉，否则会随工程一起上传
 	cleanLocalLibs();
-
 	// 云打包产物固定落在 release/apk，整个删掉才能保证结果唯一
 	if (existsSync(APK_DIR)) rmSync(APK_DIR, { recursive: true, force: true });
 
-	if (!existsSync(PACK_CONFIG_FILE)) abort(`缺少云打包配置：${path.relative(ROOT, PACK_CONFIG_FILE)}`);
+	const packConfig = createPackConfig();
 
-	// 云打包依赖 HBuilderX 客户端在运行且已登录
-	await runCliCapture(["open"]);
+	// 云打包依赖 HBuilderX 客户端在运行且已登录；已运行时无需再次 open
+	try {
+		await runCliCapture(["open"]);
+	} catch (error) {
+		info("HBuilderX 客户端打开失败，继续使用当前 CLI 会话");
+	}
 	await runCliCapture(["user", "info"]);
 
 	// project 必须是磁盘绝对路径，直接由参数传入，配置里不用写
-	const output = await runCliCapture(["pack", "--config", PACK_CONFIG_FILE, "--project", ROOT]);
+	const packArgs = ["pack", "--config", packConfig, "--project", ROOT];
+	if (process.env.IGNORE_PACK_WARNINGS === "1") packArgs.push("--ignoreWarnings", "true");
+	const output = await runCliCapture(packArgs);
 
 	const matched = output.match(/安装包下载地址[:：]\s*(\S+)/);
 	if (matched == null) abort("云打包完成但输出里没有安装包下载地址，检查 HBuilderX 打包日志");
@@ -334,28 +348,28 @@ async function buildApk(versionName, versionCode) {
  * 同版本基座设备不会自动覆盖，装新基座前需先卸载旧基座。
  */
 async function buildCustomBase() {
-	if (!existsSync(PACK_CONFIG_FILE)) abort(`缺少云打包配置：${path.relative(ROOT, PACK_CONFIG_FILE)}`);
-	// 与正式 apk 同一条云打包链路，同样先清掉本地 libs
 	cleanLocalLibs();
-	await runCliCapture(["open"]);
+	const packConfig = createPackConfig();
+	try {
+		await runCliCapture(["open"]);
+	} catch (error) {
+		info("HBuilderX 客户端打开失败，继续使用当前 CLI 会话");
+	}
 	await runCliCapture(["user", "info"]);
-	await runCliCapture(["pack", "--config", PACK_CONFIG_FILE, "--project", ROOT, "--iscustom", "true", "--ignoreWarnings", "true"]);
+	await runCliCapture(["pack", "--config", packConfig, "--project", ROOT, "--iscustom", "true", "--ignoreWarnings", "true"]);
 }
 
 async function main() {
 	const action = process.argv[2];
-	if (action != "wgt" && action != "apk" && action != "base" && action != "libs-install" && action != "libs-clean") {
-		fail("用法：node scripts/build-app.js wgt|apk|base|libs-install|libs-clean（不带其它参数）");
+	if (action != "test" && action != "wgt" && action != "apk" && action != "base" && action != "libs-install" && action != "libs-clean") {
+		fail("用法：node scripts/build-app.js test|wgt|apk|base|libs-install|libs-clean（不带其它参数）");
 	}
 
-	// 两个依赖管理命令与编译无关，也不碰 manifest / dist
 	if (action == "libs-clean") {
-		cleanLocalLibs();
-		return;
+		return cleanLocalLibs();
 	}
 	if (action == "libs-install") {
-		installLocalLibs();
-		return;
+		return installLocalLibs();
 	}
 
 	ensureUnocssTemp();
@@ -364,11 +378,11 @@ async function main() {
 	if (action == "base") {
 		try {
 			await buildCustomBase();
+			installLocalLibs()
 			console.log(`
 ============================================================
-自定义调试基座已提交云打包
+自定义调试基座已打包完成
 装新基座到设备后，用 pnpm dev:app-android 选自定义基座运行
-本地真机编译前先执行 pnpm libs:install 装回被清理的本地依赖
 ============================================================
 `);
 		} catch (error) {
@@ -382,11 +396,17 @@ async function main() {
 	const current = readVersion();
 
 	try {
-		const next = nextVersion(current.versionName);
-		info(`版本：${current.versionName} (${current.versionCode}) → ${next.versionName} (${next.versionCode})`);
+		const next = nextVersion(current, action);
+		info(`版本：${current.versionName} (V${current.versionCode}) → ${next.versionName} (V${next.versionCode}) [${action}]`);
 		writeManifest(next.versionName, next.versionCode);
 
-		const { source, fileName } = action == "wgt" ? buildWgt(next.versionName, next.versionCode) : await buildApk(next.versionName, next.versionCode);
+		const handler = {
+			wgt: buildWgt,
+			apk: buildApk,
+			test: buildApk
+		}[action];
+
+		const { source, fileName } = await handler(next.versionName, next.versionCode);
 
 		// dist 只保留本次产物，上传时不会拿错版本
 		rmSync(OUT_DIR, { recursive: true, force: true });
@@ -400,7 +420,7 @@ async function main() {
 		writeVersionFile(action, next, current, fileName, size, sha256);
 		console.log(`
 ============================================================
-打包完成：${next.versionName} (${next.versionCode})
+打包完成：${next.versionName} (V${next.versionCode}) · ${action}
 产物：${path.relative(ROOT, target)}（${(size / 1048576).toFixed(2)}MB）
 清单：${path.relative(ROOT, VERSION_FILE)}（只需补 changelog）
 把 dist 下这两个文件上传到 ${resolveBaseUrl()}
@@ -409,7 +429,7 @@ async function main() {
 `);
 	} catch (error) {
 		writeFileSync(MANIFEST_FILE, backup);
-		info(`打包失败，manifest.json 版本已还原为 ${current.versionName} (${current.versionCode})`);
+		info(`打包失败，manifest.json 版本已还原为 ${current.versionName} (V${current.versionCode})`);
 		info("本次已清理本地依赖，本地真机编译前先执行 pnpm libs:install");
 		fail(error instanceof Error ? error.message : String(error));
 	}

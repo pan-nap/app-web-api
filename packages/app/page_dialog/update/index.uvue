@@ -20,8 +20,8 @@
 			</view>
 
 			<view class="mt-30 flex flex-row justify-flex-end">
-				<button v-if="!plan.force" class="w-180 text-30 rd-12 bg-[#f0f3f7] text-[#40536d]" :disabled="downloading" @tap="onCancel">取消更新</button>
-				<button class="ml-20 w-180 text-30 rd-12 bg-[#2376f3] text-[#fff]" :disabled="downloading" @tap="onUpdate">
+				<button v-if="!plan.force" class="w-200 text-30 rd-12 bg-[#f0f3f7] text-[#40536d]" :disabled="downloading" @tap="onCancel">取消更新</button>
+				<button class="ml-20 w-200 text-30 rd-12 bg-[#2376f3] text-[#fff]" :disabled="downloading" @tap="onUpdate">
 					{{ actionText }}
 				</button>
 			</view>
@@ -29,8 +29,8 @@
 	</view>
 </template>
 
-<script setup>
-import { useDialogPage } from '@/hook/openDialogPage'
+<script setup lang="ts">
+import { useDialogPage } from "@/hook/openDialogPage.uts";
 import {
 	parseUpdatePlanOptions,
 	runDialogUpdate,
@@ -38,87 +38,88 @@ import {
 	UPDATE_TYPE_WGT,
 	UPDATE_TYPE_APK,
 	UPDATE_MODE_DIALOG
-} from '@/utils/updater.uts'
-import type { UpdatePlan } from '@/utils/updater.uts'
+} from "@/utils/updater.uts";
+import type { UpdatePlan } from "@/utils/updater.uts";
 
 // setup 顶层绑定自己的 eventName，弹窗套弹窗也不会把结果回传给错的那一个
-const { close } = useDialogPage()
+const { close } = useDialogPage();
 
 const plan = ref<UpdatePlan>({
 	type: UPDATE_TYPE_WGT,
 	mode: UPDATE_MODE_DIALOG,
-	version_name: '',
+	version_name: "",
 	version_code: 0,
-	url: '',
-	sha256: '',
+	url: "",
+	sha256: "",
 	file_size: 0,
-	changelog: '',
+	changelog: "",
 	force: false
-})
-const downloading = ref(false)
-const progress = ref(0)
+});
+const downloading = ref(false);
+const progress = ref(0);
 
 // query 解析在 utils/updater.uts（数据层），页面生命周期只取结果
 onLoad((options: OnLoadOptions) => {
-	plan.value = parseUpdatePlanOptions(options)
-})
+	plan.value = parseUpdatePlanOptions(options);
+});
 
 // 类型文案：wgt = 只换前端资源，apk = 整包重装
-const typeLabel = computed((): string => {
+const typeLabel = computed(() => {
 	if (plan.value.type == UPDATE_TYPE_APK) {
-		return '整包更新'
+		return "整包更新";
 	}
-	return '资源更新'
-})
+	return "资源更新";
+});
 
-const versionText = computed((): string => {
-	const size = plan.value.file_size
-	const sizeText = size > 0 ? ' · ' + (Math.round((size / 1048576) * 10) / 10).toString() + 'MB' : ''
-	return plan.value.version_name + sizeText
-})
+// 大版本和小版本一起给：换过 apk 后小版本会从 0.0.x 重来，只显小版本现场会误以为降级
+const versionText = computed(() => {
+	const size = plan.value.file_size;
+	const sizeText = size > 0 ? " · " + (Math.round((size / 1048576) * 10) / 10).toString() + "MB" : "";
+	return "V" + plan.value.version_code.toString() + " (" + plan.value.version_name + ")" + sizeText;
+});
 
-const changelogText = computed((): string => {
-	if (plan.value.changelog.length > 0) {
-		return plan.value.changelog
+const changelogText = computed(() => {
+	if (plan.value.changelog.length) {
+		return plan.value.changelog;
 	}
-	return '修复已知问题，提升稳定性。'
-})
+	return "修复已知问题，提升稳定性。";
+});
 
-const actionText = computed((): string => {
+const actionText = computed(() => {
 	if (downloading.value) {
-		return '更新中'
+		return "更新中";
 	}
-	return '立即更新'
-})
+	return "立即更新";
+});
 
 // 取消 = 本次忽略该版本（服务端换版本号会重新提示）；强制更新时遮罩和取消都不可用
 const onCancel = () => {
 	if (downloading.value || plan.value.force) {
-		return
+		return;
 	}
-	markUpdateSkipped(plan.value)
-	close({ action: 'cancel' })
-}
+	markUpdateSkipped(plan.value);
+	close({ action: "cancel" });
+};
 
 const onMaskTap = () => {
-	onCancel()
-}
+	onCancel();
+};
 
 // 下载/校验/安装/重启与异常处理均在 utils/updater.uts，页面只维护进度呈现并据结果关闭弹窗
 const onUpdate = async () => {
 	if (downloading.value) {
-		return
+		return;
 	}
 
-	downloading.value = true
-	progress.value = 0
+	downloading.value = true;
+	progress.value = 0;
 	const ok = await runDialogUpdate(plan.value, (percent: number) => {
-		progress.value = percent
-	})
+		progress.value = percent;
+	});
 	if (ok) {
-		close({ action: 'confirm' })
+		close({ action: "confirm" });
 	} else {
-		downloading.value = false
+		downloading.value = false;
 	}
-}
+};
 </script>

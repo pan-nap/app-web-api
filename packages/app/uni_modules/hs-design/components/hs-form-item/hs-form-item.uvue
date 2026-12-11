@@ -1,22 +1,13 @@
 <template>
-	<view
-		class="hs-form-item"
-		:style="rootStyle"
-	>
-		<text
-			v-if="label"
-			class="hs-form-item__label"
-		>
+	<view class="hs-form-item" :style="rootStyle">
+		<text v-if="label" class="hs-form-item__label">
 			{{ label }}
 		</text>
 		<view class="hs-form-item__field">
 			<view class="hs-form-item__slot">
 				<slot></slot>
 			</view>
-			<text
-				v-if="errMsg"
-				class="hs-form-item__error"
-			>
+			<text v-if="errMsg" class="hs-form-item__error">
 				{{ errMsg }}
 			</text>
 		</view>
@@ -52,11 +43,11 @@ const props = defineProps<Props>();
 const injectedForm = inject<FormContext | null>("hsForm", null);
 const errMsg = ref("");
 
-const getPropKey = (): string => {
+const getPropKey = () => {
 	return props.prop ?? "";
 };
 
-const getFormValue = (prop: string): any => {
+const getFormValue = (prop: string) => {
 	const form = injectedForm;
 	if (form == null) {
 		return null;
@@ -64,7 +55,7 @@ const getFormValue = (prop: string): any => {
 	return form.getValue(prop);
 };
 
-const getRuleList = (): FormRule[] => {
+const getRuleList = () => {
 	const propKey = getPropKey();
 	const form = injectedForm;
 	if (propKey.length == 0 || form == null) {
@@ -75,12 +66,12 @@ const getRuleList = (): FormRule[] => {
 };
 
 // 严格比较：数字 0、布尔 false 不是空值；空数组也不应通过必填校验。
-const isEmptyValue = (value: any): boolean => {
+const isEmptyValue = (value: any) => {
 	return value === "" || value == null || (Array.isArray(value) && value.length == 0);
 };
 
 // 单项校验逻辑
-const validate = (): boolean => {
+const validate = () => {
 	errMsg.value = "";
 	const propKey = getPropKey();
 	if (propKey.length == 0) {

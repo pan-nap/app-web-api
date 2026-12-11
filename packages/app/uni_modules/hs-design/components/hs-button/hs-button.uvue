@@ -1,12 +1,5 @@
 <template>
-	<view
-		ref="buttonEl"
-		class="hs-button"
-		:class="rootClass"
-		:style="rootStyle"
-		@touchstart.stop="onTouchStart"
-		@tap="handleClick"
-	>
+	<view ref="buttonEl" class="hs-button" :class="rootClass" :style="rootStyle" @touchstart.stop="onTouchStart" @tap="handleClick">
 		<!-- 波纹层：绝对定位圆形 view，先渲染再靠 transition 扩散；元素本身不 flatten 才能跑动画 -->
 		<view
 			v-for="r in ripples"
@@ -16,11 +9,7 @@
 			:style="rippleStyle(r)"
 		></view>
 		<loading v-if="_loading" />
-		<text
-			class="hs-button__label"
-			:class="labelClass"
-			:style="labelStyle"
-		>
+		<text class="hs-button__label" :class="labelClass" :style="labelStyle">
 			<slot></slot>
 		</text>
 	</view>
@@ -121,7 +110,7 @@ const labelClass = computed(() => {
 	return "hs-button__label--default";
 });
 
-function rippleStyle(r: Ripple): string {
+function rippleStyle(r: Ripple) {
 	return `left:${r.left}px;top:${r.top}px;width:${r.size}px;height:${r.size}px;background-color:${props.rippleColor};transition-duration:${props.rippleDuration}ms;`;
 }
 

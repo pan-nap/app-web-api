@@ -1,30 +1,10 @@
 <template>
-	<view
-		class="hs-number-box"
-		:class="rootClass"
-		:style="rootStyle"
-		v-bind="attrs"
-	>
-		<view
-			class="hs-number-box__minus"
-			:class="minusClass"
-			@tap="changeBy(-props.step)"
-		>
+	<view class="hs-number-box" :class="rootClass" :style="rootStyle" v-bind="attrs">
+		<view class="hs-number-box__minus" :class="minusClass" @tap="changeBy(-props.step)">
 			<text class="hs-number-box__symbol">−</text>
 		</view>
-		<input
-			class="hs-number-box__input"
-			type="number"
-			:value="inputValue"
-			:disabled="props.disabled"
-			@input="onInput"
-			@blur="onBlur"
-		/>
-		<view
-			class="hs-number-box__plus"
-			:class="plusClass"
-			@tap="changeBy(props.step)"
-		>
+		<input class="hs-number-box__input" type="number" :value="inputValue" :disabled="props.disabled" @input="onInput" @blur="onBlur" />
+		<view class="hs-number-box__plus" :class="plusClass" @tap="changeBy(props.step)">
 			<text class="hs-number-box__symbol">+</text>
 		</view>
 	</view>
@@ -107,7 +87,7 @@ watch(
 	}
 );
 
-function normalize(value: number): number {
+function normalize(value: number) {
 	const safeValue = isFinite(value) ? value : props.min;
 	const step = stepValue.value;
 	const offset = Math.round((safeValue - props.min) / step) * step;
@@ -143,8 +123,8 @@ function onBlur() {
 }
 
 defineExpose({
-	setValue: (value: number): void => commit(value),
-	getValue: (): number => inputValue.value
+	setValue: (value: number) => commit(value),
+	getValue: () => inputValue.value
 });
 </script>
 

@@ -108,7 +108,7 @@ watch(
  * 官方唯一开关见 component/page-container.md Tips：“overlay-style 设置 pointer-events: none 可以实现点击遮罩层不关闭弹窗”。
  * 代价：遮罩不吃事件后，点它会**穿透到下层页面**（官方 demo 就叫“蒙层穿透”）。
  */
-const mergedOverlayStyle = computed<string>((): string => {
+const mergedOverlayStyle = computed<string>(() => {
 	if (props.closeOnClickOverlay) {
 		return props.overlayStyle;
 	}

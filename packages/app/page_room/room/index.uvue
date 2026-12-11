@@ -259,7 +259,7 @@ onReady(() => {
 		sdkAppId: 1600146020, // TODO: 替换为实际 SDKAppID
 		userId: '666',
 		userSig: 'eJwtzEELgkAUBOD-stdC3q76UqFDRFSUeyiNruJu8pLVRSWE6L*3qMf5Zpgvy65376M7ljDhAVtPmZRuBnrRxIi4cK-qwlpSLOEIwAMEAXMzkNFON5HgMfAwnlWPljrnCEEEy7Knyn0*T5V5*7l81JkZS3nwTb6-NYEse0rTor2gOYf5sV3Vdrdlvz8ERi*-',          // TODO: 通过业务服务器获取
-		roomId: 888  // 固定房间号（字符和纯数字是两中房间号）
+		roomId: 888  // 固定房间号（字符和纯数字是两种房间号）
 	})
 })
 

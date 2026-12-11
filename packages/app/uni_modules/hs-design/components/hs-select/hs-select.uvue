@@ -12,36 +12,14 @@
 		@cancel="visible = false"
 		@change="onChange"
 	>
-		<view
-			v-if="showCustom"
-			class="hs-select__trigger"
-		>
-			<text
-				class="hs-select__value"
-				:class="displayValue.length == 0 ? 'hs-select__value--placeholder' : ''"
-			>
+		<view v-if="showCustom" class="hs-select__trigger">
+			<text class="hs-select__value" :class="displayValue.length == 0 ? 'hs-select__value--placeholder' : ''">
 				{{ displayValue || placeholder }}
 			</text>
-			<text
-				v-if="clearable && hasValue && !props.disabled"
-				class="hs-select__clear"
-				@tap.stop="clear"
-			>
-				×
-			</text>
-			<text
-				v-if="showGuide"
-				class="hs-select__guide"
-				:class="visible ? 'hs-select__guide--open' : ''"
-			>
-				›
-			</text>
+			<text v-if="clearable && hasValue && !props.disabled" class="hs-select__clear" @tap.stop="clear"> × </text>
+			<text v-if="showGuide" class="hs-select__guide" :class="visible ? 'hs-select__guide--open' : ''"> › </text>
 		</view>
-		<slot
-			v-else
-			:value="displayValue"
-			:show="visible"
-		></slot>
+		<slot v-else :value="displayValue" :show="visible"></slot>
 	</picker>
 </template>
 
@@ -97,7 +75,7 @@ const emit = defineEmits<{
 
 const visible = ref(false);
 const selectedIndex = computed(() => {
-	return props.options.findIndex((item: any): boolean => item[props.labelValue] == props.modelValue);
+	return props.options.findIndex((item: any) => item[props.labelValue] == props.modelValue);
 });
 
 const pickerIndex = computed(() => {
@@ -156,7 +134,7 @@ function emitUpdate(value: any) {
 
 defineExpose({
 	clear,
-	getValue: (): any => props.modelValue
+	getValue: () => props.modelValue
 });
 </script>
 
