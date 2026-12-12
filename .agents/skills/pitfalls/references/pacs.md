@@ -57,18 +57,18 @@
 
 ### 2.1 症状速查表
 
-| ID      | 症状关键词                                   | 一句话根因                                                           | 里程碑 | 关联    |
-| ------- | -------------------------------------------- | -------------------------------------------------------------------- | ------ | ------- |
-| P-P2-01 | Orthanc UID 当 REST 路径 404 / 查不到        | DICOM UID 不能直接当 REST ID，需 `/tools/lookup` 映射内部 ID         | P2     | —       |
-| P-P3-01 | 加认证后阅片影像 401                         | Cornerstone wadouri 走独立 XHR，需 `beforeSend` 注入 `Authorization` | P3     | —       |
-| P-P3-02 | 改角色后旧 token 仍带旧权限                  | 角色不入 JWT，`requireRole` 每次以库为准                             | P3     | —       |
-| P-P3-03 | 删工作单后 MPPS 残留 / 孤儿                  | `pacs_mpps.worklist_id` 无索引外键，`deleteWorklist` 不校验          | P3     | BUG-001 |
-| P-P3-04 | 压缩传输语法影像预览 415                     | `PacsPreviewService` 仅接受未压缩 8/16 位 MONOCHROME                 | P3/P4  | BUG-003 |
-| P-P4-01 | three 着色器首帧全黑 / `gl_FragColor` 未声明 | 显式传 `glslVersion: GLSL3` 时 three 不注入 `pc_fragColor` 声明      | P4     | —       |
-| P-P4-02 | `quality=high` 体数据反而比 normal 更小更糊  | 体素超限后整体步长 ×2，破坏分辨率单调性                              | P4     | —       |
-| P-P4-03 | 调窗后整块体积变灰 / 空气不透明              | `clamp(scalar, lo, hi)` 把低于窗下限的体素钳到窗底颜色               | P4     | —       |
-| P-P4-04 | 拖拽/缩放规律性顿挫、一帧跑几十个 rAF 回调   | tick 内句柄已清零再调 `controls.update()`，阻尼期同步 change 又排一帧 | P4     | —       |
-| P-P4-05 | 滚轮缩放发卡、拖完画面一直糊、释放后再无全质量 | 滚轮逐事件同步重渲染；降采样释放只监听 mouseup/touchend | P4     | —       |
+| ID      | 症状关键词                                     | 一句话根因                                                            | 里程碑 | 关联    |
+| ------- | ---------------------------------------------- | --------------------------------------------------------------------- | ------ | ------- |
+| P-P2-01 | Orthanc UID 当 REST 路径 404 / 查不到          | DICOM UID 不能直接当 REST ID，需 `/tools/lookup` 映射内部 ID          | P2     | —       |
+| P-P3-01 | 加认证后阅片影像 401                           | Cornerstone wadouri 走独立 XHR，需 `beforeSend` 注入 `Authorization`  | P3     | —       |
+| P-P3-02 | 改角色后旧 token 仍带旧权限                    | 角色不入 JWT，`requireRole` 每次以库为准                              | P3     | —       |
+| P-P3-03 | 删工作单后 MPPS 残留 / 孤儿                    | `pacs_mpps.worklist_id` 无索引外键，`deleteWorklist` 不校验           | P3     | BUG-001 |
+| P-P3-04 | 压缩传输语法影像预览 415                       | `PacsPreviewService` 仅接受未压缩 8/16 位 MONOCHROME                  | P3/P4  | BUG-003 |
+| P-P4-01 | three 着色器首帧全黑 / `gl_FragColor` 未声明   | 显式传 `glslVersion: GLSL3` 时 three 不注入 `pc_fragColor` 声明       | P4     | —       |
+| P-P4-02 | `quality=high` 体数据反而比 normal 更小更糊    | 体素超限后整体步长 ×2，破坏分辨率单调性                               | P4     | —       |
+| P-P4-03 | 调窗后整块体积变灰 / 空气不透明                | `clamp(scalar, lo, hi)` 把低于窗下限的体素钳到窗底颜色                | P4     | —       |
+| P-P4-04 | 拖拽/缩放规律性顿挫、一帧跑几十个 rAF 回调     | tick 内句柄已清零再调 `controls.update()`，阻尼期同步 change 又排一帧 | P4     | —       |
+| P-P4-05 | 滚轮缩放发卡、拖完画面一直糊、释放后再无全质量 | 滚轮逐事件同步重渲染；降采样释放只监听 mouseup/touchend               | P4     | —       |
 
 ### 2.2 坑点详情
 
