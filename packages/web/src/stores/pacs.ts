@@ -1,8 +1,9 @@
 import { defineStore } from "pinia";
 import { Utils } from "hs-admin-ui";
 import { parseSurfaceError, resolveSurfacePreset, resolveSurfaceQuality, type SurfacePreset, type SurfaceQuality } from "./pacsSurface";
+import { isVolumePackage, resolveVolumeQuality, type VolumeQuality } from "./pacsVolume";
 
-export type { SurfacePreset, SurfaceQuality };
+export type { SurfacePreset, SurfaceQuality, VolumeQuality };
 
 export interface PacsInstance {
   sopInstanceUid: string;
@@ -288,6 +289,7 @@ export const usePacsStore = defineStore("pacs", () => {
 
   // 三维表面重建：后端把序列网格化为 GLB（glTF 2.0 二进制）后整块返回，
   // 首次生成需数秒（实测 226 层约 2.5s），因此超时给足 3 分钟。
+  // @deprecated 移动端已改用 getSeriesVolume 真体渲染，保留作为手机性能不达标时的兜底
   const getSeriesSurface = async (
     studyUid: string,
     seriesUid: string,
@@ -318,6 +320,34 @@ export const usePacsStore = defineStore("pacs", () => {
     return blob;
   };
 
+  // 真体渲染：后端返回 PACSVOL1 容器（JSON 元数据 + uint8 体素，约 3.7/6.6MB），
+  // 与预设无关，切四档预设不会重新请求；首次重建同样给足 3 分钟。
+  const getSeriesVolume = async (
+    studyUid: string,
+    seriesUid: string,
+    options: { quality?: VolumeQuality; refresh?: boolean } = {}
+  ): Promise<ArrayBuffer> => {
+    const params: Record<string, string> = { quality: resolveVolumeQuality(options.quality) };
+    if (options.refresh) params.refresh = "1";
+
+    const blob = await Utils.request<Blob, Blob>({
+      url: `/sf-web/pacs/studies/${encodeURIComponent(studyUid)}/series/${encodeURIComponent(seriesUid)}/volume`,
+      method: "get",
+      params,
+      responseType: "blob",
+      timeout: 180_000
+    });
+    if (!(blob instanceof Blob) || blob.size === 0) {
+      throw new Error("体数据接口未返回数据");
+    }
+    const buffer = await blob.arrayBuffer();
+    // 后端失败时仍返回 JSON 错误体，靠 magic 区分并还原成可读信息
+    if (!isVolumePackage(buffer)) {
+      throw new Error(parseSurfaceError(await blob.text()));
+    }
+    return buffer;
+  };
+
   return {
     seedDemo,
     getStudies,
@@ -332,6 +362,7 @@ export const usePacsStore = defineStore("pacs", () => {
     importDicomAnnotations,
     getInstancePreview,
     clearPreviewCache,
-    getSeriesSurface
+    getSeriesSurface,
+    getSeriesVolume
   };
 });

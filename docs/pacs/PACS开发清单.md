@@ -1,7 +1,7 @@
 # PACS 开发清单（总纲 · 唯一事实源）
 
 > 全院级 PACS（医学影像）系统，基于现有 pnpm monorepo 开源二次开发。
-> 最近更新：2026-12-09（三份文档合并为单一总纲）｜ 当前阶段：**P3/P4 本地集成与回归验证完成，部署及真实设备联调待办**
+> 最近更新：2026-12-12（移动端 3D 真体渲染落地：后端 `/volume` 体数据 + 前端 three.js 光线投射；此前 2026-12-09 三份文档合并为单一总纲）｜ 当前阶段：**P3/P4 本地集成与回归验证完成，部署及真实设备联调待办**
 > 数据约束：样例/真实 CT 影像 **仅用于本地测试**。
 
 > **分工（单一事实源，不双写）**：本文 = PACS **唯一总纲**，包含范围 / 技术栈 / 路线里程碑 / 阶段交付物 / 条目级事实 / 当前进度 / 验证方式 / 决策 / 开放问题 / 附录。
@@ -208,6 +208,7 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 - [x] 移动端基础阅片：检查列表、检查详情、逐帧 Orthanc PNG 预览、失败重试
 - [x] 移动端 3D 阅片（H5 验证）：Web 移动精简页 `/pacs-3d` 复用 Cornerstone 体渲染 + 触摸轨道旋转，浏览器实测 226 层 CT 通过；App web-view 接入待确认（详见 [`mobile3d-plan.md`](./mobile3d-plan.md)）
 - [x] 后端 GLB 表面重建服务：`GET /pacs/studies/:studyUid/series/:seriesUid/surface` 返回 glTF 2.0 二进制（`skin`/`bone` × `normal`/`high`），`worker_threads` 网格化 + 磁盘缓存 + 并发去重；层距取相邻层 IPP 距离、LPS→RAS 坐标转换、扫描床/异物连通域剔除；真实 226 层 CT 实测 skin/normal 17.2 万三角 / 4.12MB / 2.5s，二次请求 21ms 命中缓存；定向单测 17 例全绿（`__tests__/pacsSurface.test.js`）
+- [x] 移动端 3D 真体渲染：`GET /pacs/studies/:studyUid/series/:seriesUid/volume` 输出与预设解耦的降采样 Uint8 体数据（`PACSVOL1` 容器），前端 `/pacs-3d/glb` 改用 three.js `Data3DTexture` + 自写 GLSL 光线投射，提供骨骼 / 软组织 / 血管 / MIP 四档传递函数与窗宽窗位（下界剔除/上界饱和），GLB 链路降为 `@deprecated` 兜底。真实 198 层 CT 实测 normal 171²×99 / 2.90MB / 434ms、high 256²×99 / 6.49MB / 525ms，二次请求 `HIT`，四档切换 0 请求；后端 14/14 + 前端 146 用例全绿，详见 [`plans/20261212-mobile3d-volume.md`](./plans/20261212-mobile3d-volume.md)；上一条 GLB 表面服务「只能看体表」的局限由本条取代（手机真机帧率与 App web-view 接入待验）
 - [ ] 生产 · 真实负载均衡、MySQL 复制、共享存储与容器部署验收
 - [ ] 生产 · Android/iOS 真机与原生诊断级 DICOM 阅片（本期明确不做原生解码）
 
@@ -257,6 +258,8 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 
 ### 6.4 最近验证记录
 
+- **桌面工作站 3D 交互流畅度修复（2026-12-12）**：`pacsVolumeOrbitTool.ts` 把滚轮缩放并入拖拽的同一 rAF 帧队列（一帧一次 `setCamera` + 一次降采样 + 一次出图），缩放期同样走 `sampleDistanceMultiplier` 降采样，释放改用 `window` 捕获 `pointerup`/`pointercancel`/`pointermove(buttons===0)`/`blur` + `visibilitychange(hidden)` 兜底、滚轮用 140ms 空闲计时，升清改为「一半倍率 → 全质量」两级；`reset()` 恢复全质量避免停在粗采样。新增 `pacsVolumeOrbitTool.interactivity.spec.ts` 6 例（同帧合并、滚轮降采样、两级升清、空闲 140ms、窗口外松开兜底、切工具复位）。`vitest run` 19 spec / 152 用例全绿。**注意**：`vue-tsc --build --force` 当前退出码 2，唯一错误为 `src/main.ts(24,4)` TS2769（工作区把 `hs-admin-ui` 升到 `2026121232295927.tgz` 后 `Utils.popupPlugin` 的 `OptionsDef` 变为必填 `closeLoading`），非本次引入、未修复；上一版「vue-tsc 无 error」的结论源于管道取了 `tail` 的退出码，属误报。桌面运行时帧间隔未实测（该浏览器窗口仅 271px 宽，视口列被压成 0，合成 pointer/wheel 事件不达 Cornerstone 且页面隐藏时 rAF 被节流），详见 [`plans/20261212-desktop3d-interaction.md`](./plans/20261212-desktop3d-interaction.md) §3。
+- **移动端 3D 真体渲染（2026-12-12）**：后端 `pacsVolume.test.js` 14/14（含「high 不劣于 normal」守卫）、`pacsSurface.test.js` 17/17 回归；前端 `test:run` 18 spec / 146 用例全绿，`vue-tsc --build --force` 无 error。真实 198 层 CT 实测 normal 171×171×99 / 2.90MB / 434ms、high 256×256×99 / 6.49MB / 525ms，二次请求 `X-Volume-Cache: HIT` 且字节一致；浏览器（854×680）验证四档预设、MIP、窗宽窗位（下界剔除/上界饱和）、切档 0 请求、控制台 0 error/warn。环境：Node v26.13.1 / Windows 26H2 / Chromium；手机真机与 App `<web-view>` 未验。同日反馈「动画不流畅」后修复排帧与交互降分辨率（详见方案 §7.1）：拖拽帧间隔 mean 16.6ms / p90 17.0ms / max 17.1ms、0 帧 >28ms，rAF 回调 46→1 个/帧。
 - **后端定向测试（2026-12-10 复测：14 文件 / 109 通过 / 1 跳过 / 7 失败）**：pacsSurface 17 / pacsWorkflow 18 / pacsReports 14 / pacsSecurity 9 / security 9 / dicomAnnotations 7 / mpps 5 / orthancPacs 4 / health 2，PACS 相关全部通过；student 7 / employee 6 / auth 4 通过。失败 7 项均属非 PACS 模块：`order` 6 项（`students` 表为空，`createOrder` 抛“该班级没有可用的学生”）与 `dictionary` 1 项（删除不存在的字典返回 500 而非 200），与 mini-PACS 下线无关。mini-PACS 已下线，测试不再需要 `PACS_BACKEND=mini`，`test-runner.js` 只固定 `NODE_ENV=test`。
 - **Web**：类型检查通过；`test:run` 10 文件 64 项通过（含 PACS 视口配置 6 项）；生产构建通过（仅既有非阻断告警）。
 - **浏览器回归（人工）**：MPR/3D/Cine、双/四/单视口、报告草稿→审核→签发→重开、权限只读、标注导出/导入复现均通过；无未捕获 JS 异常。
@@ -271,6 +274,7 @@ P0 平台基座 → P1 Mini-PACS → P1.5 真实 CT → P2 Orthanc 内核
 3. 容器构建、Compose 启动、备份→恢复演练（RTO/RPO）。
 4. 修复 MPPS 引用完整性（迁移加索引 + `ON DELETE RESTRICT` + 删除保护测试）。
 5. 增加 `/metrics` 与告警、引入 Playwright 替代部分人工回归。
+6. 移动端 3D 真体渲染：**已落地**（[`plans/20261212-mobile3d-volume.md`](./plans/20261212-mobile3d-volume.md)），后端 `/volume` + 前端四档传递函数与窗宽窗位本地验证通过；剩余项为**手机真机帧率/内存实测**与 App `<web-view>` 接入，达标后单独立 L1 清理 GLB 兜底链路。
 
 > 详细 Step、变更清单与逐步验证见 [`p5-plan.md`](./p5-plan.md)；全部 BUG 与坑点正文见 [`pacs.md`](../../.agents/skills/pitfalls/references/pacs.md)。
 

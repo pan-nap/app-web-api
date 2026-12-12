@@ -19,7 +19,7 @@
     "@cornerstonejs/core": "^5.15.2",
     "@cornerstonejs/dicom-image-loader": "^5.15.2",
     "@cornerstonejs/tools": "^5.15.2",
-    "hs-admin-ui": "https://oss-cn-beijing.hserp.cn/scmp/920001/2026/11/28/2026112897245975.tgz",
+    "hs-admin-ui": "https://oss-cn-beijing.hserp.cn/scmp/920001/2026/12/12/2026121232295927.tgz",
     "lodash-es": "^4.18.1",
     "pinia": "^3.0.4",
     "three": "^0.187.0",

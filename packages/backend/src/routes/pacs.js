@@ -2,6 +2,7 @@ import Router from '@koa/router';
 import { echo, stow, qido, studyDetail, wado, seed } from '#controllers/pacsController';
 import { preview } from '../controllers/pacsController/preview.js';
 import { seriesSurface } from '../controllers/pacsController/surface.js';
+import { seriesVolume } from '../controllers/pacsController/volume.js';
 import {
   listWorklist,
   createWorklist,
@@ -51,11 +52,19 @@ router.get(
 router.get('/studies/:studyUid/instances/:sopUid', authMiddleware, wrap(wado));
 router.get('/studies/:studyUid/instances/:sopUid/preview', authMiddleware, wrap(preview));
 // 三维表面重建（GLB）：重建耗时长且按序列缓存，访问审计以 study.view 同粒度记录
+// @deprecated 移动端已改用 /volume 真体渲染；保留作为手机性能不达标时的兜底路径
 router.get(
   '/studies/:studyUid/series/:seriesUid/surface',
   auditLog('surface.view', 'study', { idParam: 'studyUid' }),
   authMiddleware,
   wrap(seriesSurface)
+);
+// 体数据（真体渲染）：输出与预设解耦的 PACSVOL1 包，缓存键只含质量档，切预设不重建
+router.get(
+  '/studies/:studyUid/series/:seriesUid/volume',
+  auditLog('volume.view', 'study', { idParam: 'studyUid' }),
+  authMiddleware,
+  wrap(seriesVolume)
 );
 router.get(
   '/studies/:studyUid/workflow',

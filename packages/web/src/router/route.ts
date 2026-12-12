@@ -20,11 +20,12 @@ const routes: RouteRecordRaw[] = [
     meta: { title: "移动三维阅片", requiresAuth: false }
   },
   {
-    // 移动端三维模型页：加载后端预生成的 GLB，只需渲染与手势，算力与流量开销远低于体渲染。
+    // 移动端三维体渲染页：后端降采样出 8bit 体数据，页面用 three.js 光线投射渲染。
+    // path/name 沿用 glb 时代的取值，避免 App 侧既有的 web-view 链接失效。
     path: "/pacs-3d/glb",
     name: "pacs3dGlb",
-    component: () => import("@/views/pacs/mobile3d/glb.vue"),
-    meta: { title: "移动三维模型", requiresAuth: false }
+    component: () => import("@/views/pacs/mobile3d/volume.vue"),
+    meta: { title: "移动三维体渲染", requiresAuth: false }
   },
   {
     path: "/admin",

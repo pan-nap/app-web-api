@@ -61,6 +61,9 @@
 ## 6. 已拒绝的备选方案
 
 - **后端 dcmjs 重建体积 + Marching Cubes 出 GLB**：满足移动端流畅加载，但只输出表面网格、丢失内部结构，且需新增异步生成管线；用户定位为「形态展示/沟通」，故不作为首选，保留为手机性能不达标时的兜底。
+
+> **2026-12-12 更新（推翻）**：该结论已被 [`plans/20261212-mobile3d-volume.md`](./plans/20261212-mobile3d-volume.md) 推翻——GLB 只能看体表、无窗宽窗位，不满足「看骨骼内部结构」的诉求；改为「后端降采样 Uint8 体数据 + 前端 three.js 光线投射真体渲染」，GLB 链路降为兜底。
+
 - **后端输出 turntable PNG 序列**：视觉是体渲染且最轻，但只能水平切帧，无法自由上下旋转。
 - **UTS 原生体渲染插件**：Kotlin/Swift + OpenGL/SceneKit 自写，工期与维护成本远超边界。
 - **给 `PacsDiagnosticWorkspace.vue` 加 mobile 参数复用三栏页**：核心文件耦合批注/报告/工具组，回归风险高。
@@ -72,3 +75,4 @@
 - [ ] 手机真机（同网段访问 8090）实测性能与内存
 - [ ] Step 2：App `<web-view>` 接入（待确认）
 - [ ] 备选：后端 GLB 表面重建管线（仅在手机 WebGL 不达标时启用）
+- [x] 移动端真体渲染（`/volume` + three.js 光线投射，取代 GLB 页面）：已完成本地落地与浏览器验证，详见 [`plans/20261212-mobile3d-volume.md`](./plans/20261212-mobile3d-volume.md)；手机真机帧率/内存与 App `<web-view>` 接入待验
